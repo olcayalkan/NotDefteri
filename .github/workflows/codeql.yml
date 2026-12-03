@@ -27,6 +27,10 @@ jobs:
   # Homebrew GTK 4 (NOTDEFTERI_GTK=1 in Package.swift) so it is scanned too.
   scan:
     name: CodeQL · ${{ matrix.name }}
+    permissions:
+      contents: read
+      actions: read
+      security-events: write   # Only to upload results; reusable can't elevate.
     strategy:
       fail-fast: false
       matrix:
