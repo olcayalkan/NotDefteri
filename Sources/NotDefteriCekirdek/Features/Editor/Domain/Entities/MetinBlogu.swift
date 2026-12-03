@@ -74,7 +74,6 @@ package struct MetinBlogu: Hashable {
         return ["ilkSatirGirintisi": girinti + (tur == .alinti || tur == .uyari ? 24 : 0),
                 "govdeGirintisi": girinti + (listeMi || tur == .alinti || tur == .uyari ? 24 : 0),
                 "sekmeAraligi": 24.0, "enAzSatirYuksekligi": tur == .ayirici ? 20.0 : 0.0,
-                "paragrafBoslugu": tur == .uyari ? 4.0 : 0.0,
                 "numaraMetni": tur == .numarali ? "\(numara)." : "",
                 "isaretEnAzGenisligi": 24.0, "isaretSonuBoslugu": 8.0]
     }

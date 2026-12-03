@@ -15,6 +15,8 @@ extension NotPenceresi {
 
     private func satirIciBicimiDegistir(_ bicim: SatirIciBicim) {
         guard let depo = metinGorunumu.textStorage else { return }
+        metinGorunumu.bicimCubuguKomutuUygulaniyor = true
+        defer { metinGorunumu.bicimCubuguKomutuUygulaniyor = false }
         let secim = metinGorunumu.selectedRange()
         // Biçim yalnızca anlamsal anahtara yazılır; font ve renk adaptörde türetilir.
         let anahtar: NSAttributedString.Key
@@ -37,6 +39,8 @@ extension NotPenceresi {
         }
         var tumuEtkin = true
         depo.enumerateAttributes(in: secim) { oznitelikler, _, durdur in
+            // Görünmez blok işaretçisi ve ek biçimi taşımaz; aç/kapa kararını bozmasın.
+            guard oznitelikler[kBlokIsaretiAnahtari] as? Bool != true, oznitelikler[.attachment] == nil else { return }
             if !etkin(oznitelikler) { tumuEtkin = false; durdur.pointee = true }
         }
         let yeni = NSMutableAttributedString(attributedString: depo.attributedSubstring(from: secim))
@@ -46,6 +50,8 @@ extension NotPenceresi {
             }
         }
         metinGorunumu.blokDuzenle(secim, yeni: yeni, secim: secim, yazim: metinGorunumu.typingAttributes)
+        // Çubuk düğmesi tıklanınca odak panelde kalabiliyor; geri alma ve çubuk editöre gitsin.
+        makeFirstResponder(metinGorunumu)
         metinGorunumu.secimCubugunuGuncelle()
     }
 
