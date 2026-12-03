@@ -165,7 +165,7 @@ extension NotMetinGorunumu {
                     depo.addAttributes(blok.oznitelikler, range: paragraf)
                 }
             }
-            konum = NSMaxRange(paragraf)
+            konum = max(NSMaxRange(paragraf), konum + 1)
         }
     }
 
@@ -252,7 +252,7 @@ extension NotMetinGorunumu {
             if secim.location >= kapsam.location + konum + uzunluk { secim.location += fark }
             paragraf.length += fark
             blokBiciminiUygula(blok, metne: yeni, aralik: paragraf)
-            konum = NSMaxRange(paragraf)
+            konum = max(NSMaxRange(paragraf), konum + 1)
         }
         blokDuzenle(kapsam, yeni: yeni, secim: secim, yazim: typingAttributes)
         blokYaziminiGuncelle()

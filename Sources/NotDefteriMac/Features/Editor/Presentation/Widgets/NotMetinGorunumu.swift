@@ -125,6 +125,10 @@ final class NotMetinGorunumu: NSTextView {
         textContainer?.replaceLayoutManager(NotYerlesimYoneticisi())
     }
 
+    /// Yüzen biçim çubuğu komutu sürerken panel kaldırılmaz; düğmeye basılıyken
+    /// `didChangeText()` paneli gizlerse ikinci tıklama düğmeye ulaşmaz, odak da kayar.
+    var bicimCubuguKomutuUygulaniyor = false
+
     /// Kod yazım özniteliklerini anlamsal yazar; görünüm her atamada adaptörden türetilir.
     override var typingAttributes: [NSAttributedString.Key: Any] {
         get { super.typingAttributes }
@@ -266,7 +270,7 @@ final class NotMetinGorunumu: NSTextView {
     override func didChangeText() {
         cevreGorunumunuUygula()
         blokMenusu.gizle()
-        secimCubugu.gizle()
+        if !bicimCubuguKomutuUygulaniyor { secimCubugu.gizle() }
         yazimOlceginiGuncelle()
         let imlec = bagSonrasiImlec
         bagSonrasiImlec = nil
