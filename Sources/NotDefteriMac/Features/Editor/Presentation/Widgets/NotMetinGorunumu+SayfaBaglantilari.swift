@@ -6,9 +6,6 @@ extension NotMetinGorunumu: NSTextStorageDelegate {
                      range editedRange: NSRange, changeInLength delta: Int) {
         guard !yaziOlcegiUygulaniyor, !baglarGuncelleniyor, !cevreGorunumuUygulaniyor else { return }
         if !sayfaYukleniyor, !baglarGuncelleniyor, !yaziOlcegiUygulaniyor {
-            baglarGuncelleniyor = true
-            uyariSinirlariniGuncelle(textStorage, aralik: editedRange)
-            baglarGuncelleniyor = false
             kelimeSayisiniGuncelle(textStorage, aralik: editedRange, fark: delta)
         }
         // Her düzenlemede görünüm anlamsaldan türetilir. Uyarı sınırı komşu paragrafı da
@@ -63,6 +60,12 @@ extension NotMetinGorunumu: NSTextStorageDelegate {
     func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                      range editedRange: NSRange, changeInLength delta: Int) {
         guard !sayfaYukleniyor, !baglarGuncelleniyor, !yaziOlcegiUygulaniyor, textStorage.length > 0 else { return }
+        // Kutu baş/devam sınırı düzenleme bittikten sonra yazılır. Düzenleme sürerken
+        // (willProcessEditing) depoya yazmak düzenlemeyi yeniden tetikliyor; uyarı
+        // kutusunda seçim ve yazım sırasında uygulamayı kilitleyebiliyordu.
+        baglarGuncelleniyor = true
+        uyariSinirlariniGuncelle(textStorage, aralik: editedRange)
+        baglarGuncelleniyor = false
         // Yerleşim yöneticisi düzenlemeyi bu çağrıdan SONRA işler. Geçici öznitelik değişikliği
         // eski glif tablosunda görüntü geçersizleştirir; belge sonunda silmede NSRangeException
         // atar ve editör tuş almaz olur. Boyama işlem bitince yapılır; bekleyen aralık sonraki
