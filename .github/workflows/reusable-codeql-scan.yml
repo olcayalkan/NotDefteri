@@ -1,0 +1,87 @@
+name: CodeQL scan
+
+# Reusable scan unit: CodeQL version is pinned once; init + analyze share it.
+# All steps that use github/codeql-action must use the same version.
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        required: true
+        type: string
+      category:
+        required: true
+        type: string
+      lang:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      build:
+        required: true
+        type: string
+      command:
+        required: false
+        type: string
+        default: ''
+      gtk:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ${{ inputs.name }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write   # Only to upload results.
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install GTK 4 (Homebrew)
+        if: inputs.gtk
+        run: brew install gtk4 pkg-config
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ inputs.lang }}
+          build-mode: ${{ inputs.build }}
+          queries: security-and-quality
+
+      - name: Build
+        if: inputs.build == 'manual'
+        env:
+          NOTDEFTERI_GTK: ${{ inputs.gtk && '1' || '' }}
+        run: ${{ inputs.command }}
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: ${{ inputs.category }}
+          output: sarif-results
+
+      # Lists the findings on the run page and in the job log, so they are visible
+      # without opening the Security tab.
+      - name: Findings summary
+        if: always()
+        env:
+          TITLE: CodeQL · ${{ inputs.name }}
+        run: .github/scripts/codeql-summary.sh sarif-results "$TITLE"
+
+      # Blocks the PR on medium+ security findings (security-severity >= 4.0) and error-level
+      # results; low-severity and quality findings are only listed above. A confirmed false
+      # positive is excluded with a `query-filters` entry in a CodeQL config file, never by
+      # lowering the threshold.
+      - name: Fail on security findings
+        run: .github/scripts/codeql-gate.sh sarif-results
