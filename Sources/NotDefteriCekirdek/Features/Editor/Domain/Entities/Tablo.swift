@@ -90,57 +90,201 @@ package func tabloAnahtariMi(_ satir: String, sonraki: String) -> Int? {
     return hucreler.count
 }
 
+/// Sütunlar daraltılırken hiçbir sütunun altına inemeyeceği görünür genişlik.
+package let kTabloEnAzSutunGenisligi = 8
+
+/// Görseldeki bir hücre parçasının konumu. Parçaların kaynak aralıkları hücre metninin
+/// kesintisiz dilimleridir; böylece sarılan satırlarda da karakter kaybolmaz, görsel
+/// konum kaynağa birebir eşlenir. Kesim boşluğu önceki parçanın kaynak aralığında
+/// kalır ama görselde çizilmez (dolgu içinde sayılır); bu yüzden `gorselAralik`,
+/// kaynak dilimin çizilen ön eki olabilir ama hiçbir görsel satır boşlukla başlamaz.
+package struct TabloHucreParcasi {
+    /// Görsel metindeki hücre içeriği (dolgu ve çerçeve dışında).
+    package let gorselAralik: NSRange
+    /// Hücrenin mantıksal (sarılmamış) görünen metnindeki karşılığı.
+    package let kaynakAralik: NSRange
+}
+
 package struct TabloGorsel {
     package let metin: String
     package let satirTurleri: [TabloSatiriTuru]
+    /// [mantıksal satır][sütun] → görsel satır sırasındaki parçalar. Her sütun, mantıksal
+    /// satırın tüm görsel satırları için bir parça taşır; kısa hücrelerde boş yer tutucu olur.
+    package let hucreParcalari: [[[TabloHucreParcasi]]]
+    package let genislikler: [Int]
+}
+
+private func tabloKarakterGenisligi(_ karakter: Character) -> Int {
+    guard let ilk = karakter.unicodeScalars.first else { return 0 }
+    let genis = (0x1100...0x115F).contains(ilk.value) || (0x2E80...0xA4CF).contains(ilk.value) ||
+        (0xAC00...0xD7A3).contains(ilk.value) || (0xF900...0xFAFF).contains(ilk.value) ||
+        (0xFF00...0xFF60).contains(ilk.value) || (0x1F300...0x1FAFF).contains(ilk.value)
+    return genis ? 2 : 1
 }
 
 /// Monospace tabloda her hücrenin kapladığı sütun sayısı. Türkçe harfler tek hücredir;
 /// CJK ve emoji gibi terminalde çift hücre kaplayan karakterler iki sütun sayılır.
 package func tabloGoruntuGenisligi(_ metin: String) -> Int {
-    metin.reduce(0) { toplam, karakter in
-        guard let ilk = karakter.unicodeScalars.first else { return toplam }
-        let genis = (0x1100...0x115F).contains(ilk.value) || (0x2E80...0xA4CF).contains(ilk.value) ||
-            (0xAC00...0xD7A3).contains(ilk.value) || (0xF900...0xFAFF).contains(ilk.value) ||
-            (0xFF00...0xFF60).contains(ilk.value) || (0x1F300...0x1FAFF).contains(ilk.value)
-        return toplam + (genis ? 2 : 1)
+    metin.reduce(0) { $0 + tabloKarakterGenisligi($1) }
+}
+
+/// Hücre metnini görünür genişliğe göre kesintisiz dilimlere böler. Kısa kelimeler
+/// boşluktan, tek başına sığmayan uzun kelimeler karakter sınırından bölünür. Kesim
+/// noktasındaki (ve izleyen) boşluklar önceki parçada kalır; böylece hiçbir parça
+/// boşlukla başlamaz, parçaların birleşimi kaynağı verir ve görsel sütun kaymaz.
+private func tabloMetniniSar(_ metin: String, genislik: Int) -> [NSRange] {
+    let toplamUzunluk = (metin as NSString).length
+    guard toplamUzunluk > 0, genislik > 0 else { return [NSRange(location: 0, length: toplamUzunluk)] }
+    var araliklar: [NSRange] = []
+    var bas = metin.startIndex
+    while bas < metin.endIndex {
+        var i = bas
+        var genislikToplam = 0
+        var sonBosluk: String.Index?
+        var kesim = bas
+        while i < metin.endIndex {
+            let karakter = metin[i]
+            let gen = tabloKarakterGenisligi(karakter)
+            if genislikToplam + gen > genislik { break }
+            genislikToplam += gen
+            i = metin.index(after: i)
+            kesim = i
+            if karakter == " " { sonBosluk = i }
+        }
+        if kesim == bas {
+            // Tek karakter bile sığmıyor (aşırı dar sütun): sonsuz döngü yerine bir karakter al.
+            kesim = metin.index(after: bas)
+        } else if kesim < metin.endIndex, metin[kesim] != " ", let bosluk = sonBosluk, bosluk > bas, bosluk < kesim,
+                  metin[bas..<bosluk].contains(where: { $0 != " " }) {
+            // Yalnızca sonraki karakter boşluk değilken geri sarılır: tam sığan son sözcük
+            // alt satıra inmemeli. Kesim, boşluktan hemen sonraya (sözcüğün başına) çekilir;
+            // boşluk önceki parçada kalır, görselde çizilmez, sonraki parça sözcükle başlar.
+            kesim = bosluk
+        }
+        if kesim > bas, kesim < metin.endIndex, metin[kesim] == " ",
+           metin[bas..<kesim].contains(where: { $0 != " " }) {
+            // Kesim tam sözcük sonuna denk gelip boşluk sonraki parçada kalacakken boşlukların
+            // tamamı önceki parçanın kaynak aralığına alınır: görselde çizilmez (dolgu sayılır),
+            // sütun kaymaz, kaynak eşlemesinde kaybolmaz.
+            while kesim < metin.endIndex, metin[kesim] == " " { kesim = metin.index(after: kesim) }
+        }
+        let basUTF16 = metin.utf16.distance(from: metin.startIndex, to: bas)
+        let sonUTF16 = metin.utf16.distance(from: metin.startIndex, to: kesim)
+        araliklar.append(NSRange(location: basUTF16, length: sonUTF16 - basUTF16))
+        bas = kesim
     }
+    return araliklar
+}
+
+/// Sütun genişliklerini toplam sınıra sığdırır: en geniş sütunlar önce kısılır, kimse
+/// en az genişliğin altına inmez. En az genişlikler bile sığmıyorsa doğal genişlikler
+/// korunur (yatay kaydırma); böylece tablo okunamaz hale gelmez.
+private func tabloGenislikleriniSinirla(_ dogal: [Int], enCokKarakterSutunu: Int?) -> [Int] {
+    guard let sinir = enCokKarakterSutunu, !dogal.isEmpty, sinir > 0 else { return dogal }
+    let cerceve = 3 * dogal.count + 1
+    let butce = sinir - cerceve
+    guard butce > 0, dogal.reduce(0, +) > butce else { return dogal }
+    // Önce herkes en az genişlikte (kTabloEnAzSutunGenisligi) tutulmaya çalışılır; bütçe
+    // yetmezse özgün en küçük genişliğe (4) inilir, o da yetmezse doğal genişlik kalır.
+    for tabanSiniri in [kTabloEnAzSutunGenisligi, 4] {
+        let tabanlar = dogal.map { min($0, tabanSiniri) }
+        guard tabanlar.reduce(0, +) <= butce else { continue }
+        var alt = 0, ust = dogal.max() ?? 0
+        while alt < ust {
+            let orta = (alt + ust + 1) / 2
+            let toplam = zip(dogal, tabanlar).reduce(0) { $0 + min($1.0, max($1.1, orta)) }
+            if toplam <= butce { alt = orta } else { ust = orta - 1 }
+        }
+        return zip(dogal, tabanlar).map { min($0, max($1, alt)) }
+    }
+    return dogal
 }
 
 /// Markdown hücrelerini gerçek bir ızgara hissi veren, düzenlenebilir Unicode kutu çizgilerine dönüştürür.
-package func tabloGorunumunuUret(baslik: [String], govde: [[String]]) -> TabloGorsel {
+/// `enCokKarakterSutunu` nil iken çıktı özgün tek satırlı görünümle birebir aynıdır.
+package func tabloGorunumunuUret(baslik: [String], govde: [[String]], enCokKarakterSutunu: Int? = nil) -> TabloGorsel {
     let tumSatirlar = [baslik] + govde
-    let genislikler = baslik.indices.map { sutun in
-        max(4, tumSatirlar.map { satir in
-            guard satir.indices.contains(sutun) else { return 0 }
-            return tabloGoruntuGenisligi(satir[sutun].trimmingCharacters(in: .whitespaces))
-        }.max() ?? 0)
-    }
-    func cizgi(_ sol: Character, _ ara: Character, _ sag: Character) -> String {
-        String(sol) + genislikler.map { String(repeating: "─", count: $0 + 2) }.joined(separator: String(ara)) + String(sag) + "\n"
-    }
-    func hucreSatiri(_ hucreler: [String]) -> String {
-        let metinler = genislikler.indices.map { sutun -> String in
-            let hucre = sutun < hucreler.count ? hucreler[sutun].trimmingCharacters(in: .whitespaces) : ""
-            let bosluk = max(0, genislikler[sutun] - tabloGoruntuGenisligi(hucre))
-            return " " + hucre + String(repeating: " ", count: bosluk) + " "
+    let sutunSayisi = baslik.count
+    let temizHucreler: [[String]] = tumSatirlar.map { satir in
+        (0..<sutunSayisi).map { sutun in
+            (satir.indices.contains(sutun) ? satir[sutun] : "").trimmingCharacters(in: .whitespaces)
         }
-        return "│" + metinler.joined(separator: "│") + "│\n"
     }
-    var metin = cizgi("┌", "┬", "┐")
-    var turler: [TabloSatiriTuru] = [.cerceve]
-    metin += hucreSatiri(baslik); turler.append(.baslik)
-    metin += cizgi("├", "┼", "┤"); turler.append(.cerceve)
-    for (sira, satir) in govde.enumerated() {
-        metin += hucreSatiri(satir)
-        turler.append(sira.isMultiple(of: 2) ? .govde : .govdeAlternatif)
+    let dogalGenislikler = (0..<sutunSayisi).map { sutun in
+        max(4, temizHucreler.map { tabloGoruntuGenisligi($0[sutun]) }.max() ?? 0)
     }
-    metin += cizgi("└", "┴", "┘"); turler.append(.cerceve)
-    return TabloGorsel(metin: metin, satirTurleri: turler)
+    let genislikler = tabloGenislikleriniSinirla(dogalGenislikler, enCokKarakterSutunu: enCokKarakterSutunu)
+    let sarilmis: [[[NSRange]]] = temizHucreler.map { satir in
+        genislikler.indices.map { sutun in tabloMetniniSar(satir[sutun], genislik: genislikler[sutun]) }
+    }
+    var metin = ""
+    var metinUzunlugu = 0
+    var turler: [TabloSatiriTuru] = []
+    var hucreParcalari: [[[TabloHucreParcasi]]] = []
+    func cizgiEkle(_ sol: Character, _ ara: Character, _ sag: Character) {
+        var satir = String(sol)
+        for (i, genislik) in genislikler.enumerated() {
+            if i > 0 { satir.append(ara) }
+            satir += String(repeating: "─", count: genislik + 2)
+        }
+        satir.append(sag); satir.append("\n")
+        metin += satir
+        metinUzunlugu += (satir as NSString).length
+        turler.append(.cerceve)
+    }
+    func hucreSatirlariEkle(_ mantiksalSatir: Int, _ tur: TabloSatiriTuru) {
+        let sutunParcalari = sarilmis[mantiksalSatir]
+        let satirSayisi = max(1, sutunParcalari.map(\.count).max() ?? 1)
+        var mantiksalParcalar: [[TabloHucreParcasi]] = genislikler.indices.map { _ in [] }
+        for satirNo in 0..<satirSayisi {
+            var satirMetni = "│"
+            var satirUzunlugu = 1
+            var buSatir: [TabloHucreParcasi] = []
+            for sutun in genislikler.indices {
+                let hucreNS = temizHucreler[mantiksalSatir][sutun] as NSString
+                let parcalar = sutunParcalari[sutun]
+                let aralik = satirNo < parcalar.count ? parcalar[satirNo]
+                    : NSRange(location: hucreNS.length, length: 0)
+                // Kesim boşluğu kaynak aralıkta kalır ama çizilmez: sondaki boşluklar dolgu
+                // sayılır, böylece görsel satır boşlukla başlamaz ve sütun hizası kaymaz.
+                let kaynakIcerik = hucreNS.substring(with: aralik)
+                let icerik = String(kaynakIcerik.prefix(kaynakIcerik.count
+                    - kaynakIcerik.reversed().prefix(while: { $0 == " " }).count))
+                let bosluk = max(0, genislikler[sutun] - tabloGoruntuGenisligi(icerik))
+                let icerikBas = metinUzunlugu + satirUzunlugu + 1
+                let parcaMetni = " " + icerik + String(repeating: " ", count: bosluk) + " "
+                satirMetni += parcaMetni + "│"
+                satirUzunlugu += (parcaMetni as NSString).length + 1
+                buSatir.append(TabloHucreParcasi(
+                    gorselAralik: NSRange(location: icerikBas, length: (icerik as NSString).length),
+                    kaynakAralik: aralik))
+            }
+            if genislikler.isEmpty { satirMetni += "│"; satirUzunlugu += 1 }
+            satirMetni += "\n"
+            satirUzunlugu += 1
+            metin += satirMetni
+            metinUzunlugu += satirUzunlugu
+            turler.append(tur)
+            for sutun in buSatir.indices { mantiksalParcalar[sutun].append(buSatir[sutun]) }
+        }
+        hucreParcalari.append(mantiksalParcalar)
+    }
+    cizgiEkle("┌", "┬", "┐")
+    if !tumSatirlar.isEmpty {
+        hucreSatirlariEkle(0, .baslik)
+        cizgiEkle("├", "┼", "┤")
+        for satir in 1..<tumSatirlar.count {
+            hucreSatirlariEkle(satir, (satir - 1).isMultiple(of: 2) ? .govde : .govdeAlternatif)
+        }
+    }
+    cizgiEkle("└", "┴", "┘")
+    return TabloGorsel(metin: metin, satirTurleri: turler, hucreParcalari: hucreParcalari, genislikler: genislikler)
 }
 
 /// Kutulu editör görünümünü standart Markdown tablosuna çevirir. Çerçeve zarar görürse
-/// boş dönüş yapılır; böylece kullanıcının metni sessizce kaybolmaz.
+/// boş dönüş yapılır; böylece kullanıcının metni sessizce kaybolmaz. Yalnızca `kTabloModeli`
+/// özniteliği olmayan eski yol bunu çağırır: sarılan görseli tahminle birleştirmek veriyi
+/// bozabilir, bu yüzden modelli tablolar her zaman kaynak Markdown'ından kaydolur.
 package func tabloGorselindenMarkdownUret(_ metin: String) -> String? {
     let hamSatirlar = metin.split(separator: "\n", omittingEmptySubsequences: false)
     let gorunenSatirlar = hamSatirlar.last?.isEmpty == true ? hamSatirlar.dropLast() : hamSatirlar[...]

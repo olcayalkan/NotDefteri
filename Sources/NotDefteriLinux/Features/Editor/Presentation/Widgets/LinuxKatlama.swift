@@ -226,7 +226,11 @@ final class LinuxKatlama {
     fileprivate func degisecek(_ bas: GtkTextIter, _ son: GtkTextIter) {
         // Yükleme de GTK'de silme/ekleme yayar. notAcildi gelmeden katlama
         // durumunu bozma; gerçek düzenlemeyi degisiklikSonrasi doğrular.
-        degisenKatlilar.append(contentsOf: kesisenBasliklar(bas, son))
+        // Sessiz yeniden sarma da yayar ama içerik değişmez: katları açma, yalnızca
+        // kirli aralık tazelenir (konumlar işaretlerle birlikte kayar).
+        if editor?.sessizDegisimYapiliyor != true {
+            degisenKatlilar.append(contentsOf: kesisenBasliklar(bas, son))
+        }
         metinIslemiBekliyor = true
         var b = bas, s = son
         gtk_text_iter_set_line_offset(&b, 0)

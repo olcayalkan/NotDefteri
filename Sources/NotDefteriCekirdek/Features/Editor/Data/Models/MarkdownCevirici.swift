@@ -679,8 +679,10 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
            (oncekiBlok?.tur == .alinti && blok?.tur == .uyari) {
             sonuc += sonuc.hasSuffix("\r\n") ? "\r\n" : sonuc.hasSuffix("\r") ? "\r" : "\n"
         }
+        var tamTablo = false
         if tabloGorseli, let kapsam = tabloGorselKapsami(ns, baslangic: konum) {
             aralik = kapsam
+            tamTablo = true
         } else if kodBlogu {
             _ = metin.attribute(kKodBloguAnahtari, at: konum, longestEffectiveRange: &aralik,
                                 in: NSRange(location: 0, length: metin.length))
@@ -689,9 +691,12 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
             aralik = NSRange(location: konum, length: NSMaxRange(satir) - konum)
         }
         let parca = metin.attributedSubstring(from: aralik)
-        // Linux kutu tablosu: model değişmediyse kendi Markdown'ı, yoksa çerçeveden geri çözülür.
-        if tabloGorseli, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)),
-           model.gorsel().metin == parca.string {
+        // Linux kutu tablosu: görsel modelle aynıysa ya da sınırlı (sarılan) görsel ise
+        // kayıt/kopya her zaman kaynak Markdown'dan gider; sarılan görsel geri ayrıştırılıp
+        // fazladan satır üretmez. Sınırsız görseldeki doğrudan metin değişikliği eski yolla
+        // (tek satırlık çerçeve) geri çözülür. Kısmi seçimde bu dal çalışmaz.
+        if tamTablo, parca.length > 0, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)),
+           model.gorsel().metin == parca.string || model.enCokKarakterSutunu != nil {
             sonuc += model.markdown()
             oncekiBlok = blok
             konum = NSMaxRange(aralik)
@@ -764,13 +769,10 @@ private func tabloGorselKapsami(_ ns: NSString, baslangic: Int) -> NSRange? {
     return nil
 }
 
-private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedString {
-    let model = TabloModeli(markdown: tablo.kaynak)
-    let gorsel = model?.gorsel() ?? tabloGorunumunuUret(baslik: tablo.baslik, govde: tablo.govde)
+private func tabloGorseliniKur(gorsel: TabloGorsel, kimlik: String, kaynak: MarkdownKaynagi, model: TabloModeli?) -> NSAttributedString {
     let sonuc = NSMutableAttributedString(string: "")
     let ns = NSString(string: gorsel.metin)
     var konum = 0, satir = 0
-    let kimlik = UUID().uuidString
     while konum < ns.length {
         let aralik = ns.lineRange(for: NSRange(location: konum, length: 0))
         // Izgara ham hücre metniyle birebir kalmalı; satır içi Markdown çözülürse sütunlar kayar.
@@ -783,12 +785,25 @@ private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedSt
         konum = NSMaxRange(aralik)
         satir += 1
     }
-    let kanonik = tabloGorselindenMarkdownUret(gorsel.metin) ?? tablo.kaynak
-    let kaynak = MarkdownKaynagi(metin: tablo.kaynak, kanonik: kanonik)
     let tumu = NSRange(location: 0, length: sonuc.length)
     sonuc.addAttribute(kMarkdownKaynakAnahtari, value: kaynak.oznitelikDegeri, range: tumu)
     if let model { sonuc.addAttribute(kTabloModeliAnahtari, value: model.oznitelikDegeri, range: tumu) }
     return sonuc
+}
+
+private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedString {
+    let model = TabloModeli(markdown: tablo.kaynak)
+    let gorsel = model?.gorsel() ?? tabloGorunumunuUret(baslik: tablo.baslik, govde: tablo.govde)
+    let kanonik = tabloGorselindenMarkdownUret(gorsel.metin) ?? tablo.kaynak
+    return tabloGorseliniKur(gorsel: gorsel, kimlik: UUID().uuidString,
+                             kaynak: MarkdownKaynagi(metin: tablo.kaynak, kanonik: kanonik), model: model)
+}
+
+/// Hücre modeli olan tablonun kutulu görselini kurar; kimlik korunur. Kanonik kaynak modelin
+/// Markdown'ının kendisidir: sarılan görselden tahminle Markdown üretilmez.
+package func tabloModeliGorseliUret(_ model: TabloModeli, kimlik: String = UUID().uuidString) -> NSAttributedString {
+    tabloGorseliniKur(gorsel: model.gorsel(), kimlik: kimlik,
+                      kaynak: MarkdownKaynagi(metin: model.markdown(), kanonik: model.markdown()), model: model)
 }
 
 /// Not geçişlerinde (A → B → A) aynı sayfa yeniden ayrıştırılmasın. Ayrıştırma saf bir işlevdir:

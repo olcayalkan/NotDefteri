@@ -125,6 +125,9 @@ final class LinuxEditor {
     /// Ctrl+B gibi seçimsiz biçim komutlarının sonraki yazıma etkisi (NSTextView typingAttributes).
     private var yazimOnceligi: Oznitelikler?
     private var imlecIzlenmiyor = false
+    /// Sessiz (görünüm-only) değişim sürüyor; konum-bağımlı eklentiler katları açmasın diye bakar.
+    var sessizDegisimYapiliyor = false
+    private var sessizBildirimBekliyor = false
     private var kaydiAtla = false
     /// `nesil` ve `url` kuyruğa girildiği andaki editör durumudur; değiştiyse işlem bayattır.
     private typealias BekleyenIslem = (devam: () -> Void, iptal: () -> Void, ust: ZayifUst?, nesil: UInt, url: URL?)
@@ -943,6 +946,44 @@ final class LinuxEditor {
         blokDuzenle(utf16, yeni: yeni,
                     secim: hedef ?? NSRange(location: utf16.location + yeni.length, length: 0),
                     yazim: yazim ?? yazimOnceligi, ayriAdim: true)
+    }
+
+    /// Görünüm-only değişim: geri alma adımı eklemez ve notu düzenlendi saymaz; ancak konumlara
+    /// bağımlı görünüm eklentileri (kod renklendirme, katlama, içindekiler, bulucu, uyarı
+    /// çerçeveleri) konumlar kaydığı için yenilenmek zorundadır. Tablo yeniden sarması bunu
+    /// kullanır; seçim, çağıranın mantıksal konum eşlemesiyle korunur. Tampon değişimi
+    /// programatik olduğundan aynalama tetiklenmez.
+    func gorunumuSessizDegistir(_ aralik: NSRange, ile yeni: NSAttributedString, secim hedef: NSRange? = nil) {
+        guard !yokEdildi, mevcutURL != nil, aralik.location >= 0, aralik.length >= 0,
+              aralik.location <= anlamsalBelge.length, aralik.length <= anlamsalBelge.length - aralik.location,
+              GtkKoprusu.aynalamaHatasi(tampon) == nil else { return }
+        let secimOnceki = hedef ?? secim
+        imlecIzlenmiyor = true
+        sessizDegisimYapiliyor = true
+        LinuxGorseller.kaydiDurdur(tampon)
+        adaptor.degistir(aralik, ile: yeni)
+        LinuxGorseller.kaydiSurdur(tampon)
+        sessizDegisimYapiliyor = false
+        let uzunluk = anlamsalBelge.length
+        let konum = min(max(secimOnceki.location, 0), uzunluk)
+        let sinir = min(max(NSMaxRange(secimOnceki), konum), uzunluk)
+        LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: konum, length: sinir - konum))
+        imlecIzlenmiyor = false
+        gorunumKancalariniBildir()
+    }
+
+    /// Sessiz değişimin görünüm kancalarını ana döngüde bir kez çalıştırır: kayıt kirlenmez,
+    /// nesil artmaz (bekleyen işler geçersiz kılınmaz); yine de konumlar yenilenir.
+    private func gorunumKancalariniBildir() {
+        guard !sessizBildirimBekliyor else { return }
+        sessizBildirimBekliyor = true
+        let beklenen = nesil
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self else { return }
+            self.sessizBildirimBekliyor = false
+            guard self.nesil == beklenen, !self.yokEdildi else { return }
+            for kanca in self.degisiklikSonrasi { kanca() }
+        }
     }
 
     /// Değer nil ise biçim kaldırılır; boş seçimde yalnızca sonraki yazım etkilenir.

@@ -20,6 +20,7 @@ and this project adheres to
 - macOS: dragging an image edge stretches the image in that direction again; hold ⌥ Option to crop from that side.
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
+- Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
 
 ### Added
 
