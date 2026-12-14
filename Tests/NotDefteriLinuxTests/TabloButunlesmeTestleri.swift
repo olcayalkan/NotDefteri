@@ -62,7 +62,7 @@ final class TabloButunlesmeTestleri: XCTestCase {
         try XCTSkipUnless(Self.gtkHazir, "GTK grafik ekranı yok.")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
                           "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.TableRegression", G_APPLICATION_NON_UNIQUE))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.TableRegression", GApplicationFlags(rawValue: 1 << 5)))
         defer { g_object_unref(UnsafeMutableRawPointer(uygulama)) }
         XCTAssertNotEqual(g_application_register(UnsafeMutableRawPointer(uygulama).assumingMemoryBound(to: GApplication.self), nil, nil), 0)
         let pencere = LinuxPencere(uygulama: uygulama)

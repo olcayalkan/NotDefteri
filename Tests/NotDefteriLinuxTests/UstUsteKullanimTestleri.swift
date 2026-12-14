@@ -52,7 +52,7 @@ final class UstUsteKullanimTestleri: XCTestCase {
         try XCTSkipUnless(GrafikTestOrtami.hazir, "GTK grafik ekranı yok.")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
                           "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.UstUste", G_APPLICATION_NON_UNIQUE))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.UstUste", GApplicationFlags(rawValue: 1 << 5)))
         defer { g_object_unref(UnsafeMutableRawPointer(uygulama)) }
         XCTAssertNotEqual(g_application_register(UnsafeMutableRawPointer(uygulama).assumingMemoryBound(to: GApplication.self), nil, nil), 0)
         let pencere = LinuxPencere(uygulama: uygulama)
