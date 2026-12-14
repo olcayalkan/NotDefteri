@@ -115,15 +115,38 @@ final class LinuxBelgeAdaptoru {
 
     /// Belge ile tampon aynı aralıkta aynı metne geçer; etiketler yeniden türetilir.
     func degistir(_ aralik: NSRange, ile yeni: NSAttributedString) {
-        LinuxGorseller.duzenleme(tampon, aralik: aralik, eski: belge.attributedSubstring(from: aralik), yeni: yeni)
+        let eski = belge.attributedSubstring(from: aralik)
+        LinuxGorseller.duzenleme(tampon, aralik: aralik, eski: eski, yeni: yeni)
         programatik = true
         defer { programatik = false }
+        let degisen = NSRange(location: aralik.location, length: yeni.length)
+        // PRIMARY yarışı (#24): sil/ekle seçimi anlık boşaltır; geç gelen X11 sahip-değişikliği
+        // olayı bunu "başka uygulama aldı" sanıp seçimi siler. Yalnız satır içi biçim farkında metne dokunma.
+        if yalnizcaSatirIciBicimFarkiMi(eski: eski, yeni: yeni) {
+            belge.replaceCharacters(in: aralik, with: yeni)
+            gorunumuUygula(degisen)
+            return
+        }
         var (bas, son) = GtkKoprusu.iterler(tampon, aralik, metin: belge.mutableString)
         gtk_text_buffer_delete(tampon, &bas, &son)
         metniEkle(yeni, konuma: &bas)
         belge.replaceCharacters(in: aralik, with: yeni)
-        let degisen = NSRange(location: aralik.location, length: yeni.length)
         gorunumuUygula(degisen)
+    }
+
+    /// Metin aynıysa ve fark yalnız satır içi biçim anahtarlarındaysa true; aksi hâlde eski yol.
+    private func yalnizcaSatirIciBicimFarkiMi(eski: NSAttributedString, yeni: NSAttributedString) -> Bool {
+        guard eski.string == yeni.string else { return false }
+        let eskiKopya = NSMutableAttributedString(attributedString: eski)
+        let yeniKopya = NSMutableAttributedString(attributedString: yeni)
+        let tumuEski = NSRange(location: 0, length: eskiKopya.length)
+        let tumuYeni = NSRange(location: 0, length: yeniKopya.length)
+        for anahtar in [kPuntoOlcegiAnahtari, kKalinAnahtari, kItalikAnahtari,
+                        kUstuCiziliAnahtari, kVurguAnahtari, kSatirIciKodAnahtari] {
+            if tumuEski.length > 0 { eskiKopya.removeAttribute(anahtar, range: tumuEski) }
+            if tumuYeni.length > 0 { yeniKopya.removeAttribute(anahtar, range: tumuYeni) }
+        }
+        return eskiKopya.isEqual(to: yeniKopya)
     }
 
     /// Kayıt sınırında aynalama kayması veri kaybına dönüşmeden durdurulur.

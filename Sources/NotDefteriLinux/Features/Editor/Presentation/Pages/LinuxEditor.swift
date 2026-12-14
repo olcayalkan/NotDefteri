@@ -125,6 +125,9 @@ final class LinuxEditor {
     /// Ctrl+B gibi seçimsiz biçim komutlarının sonraki yazıma etkisi (NSTextView typingAttributes).
     private var yazimOnceligi: Oznitelikler?
     private var imlecIzlenmiyor = false
+    /// Sessiz (görünüm-only) değişim sürüyor; konum-bağımlı eklentiler katları açmasın diye bakar.
+    var sessizDegisimYapiliyor = false
+    private var sessizBildirimBekliyor = false
     private var kaydiAtla = false
     /// `nesil` ve `url` kuyruğa girildiği andaki editör durumudur; değiştiyse işlem bayattır.
     private typealias BekleyenIslem = (devam: () -> Void, iptal: () -> Void, ust: ZayifUst?, nesil: UInt, url: URL?)
@@ -676,6 +679,12 @@ final class LinuxEditor {
     /// Sürüm geçmişi kayıttan sonra yazılır.
     private func kaydetSonucu(_ url: URL, bildir: Bool) -> KayitSonucu {
         if let neden = adaptor.aynalamaHatasi() { return .hata(kayitHatasi(neden, url: url, bildir: bildir)) }
+        // Görselden kurtarılamayan uyumsuz tablo sessizce eski kaynakla yazılamaz; hata
+        // gösterilir ve eski dosya korunur (kurtarılabilen uyumsuzluk markdownMetniUret'te gider).
+        if tabloUyumsuzlukVarMi(anlamsalBelge) {
+            return .hata(kayitHatasi("Tablo görseli modeliyle uyuşmuyor ve kurtarılamadı; eski dosya korundu.",
+                                      url: url, bildir: bildir))
+        }
         do { try notlarYolunuDogrula(url) }
         catch { return .hata(kayitHatasi(error.localizedDescription, url: url, bildir: bildir)) }
         var klasorMu: ObjCBool = false
@@ -945,6 +954,44 @@ final class LinuxEditor {
                     yazim: yazim ?? yazimOnceligi, ayriAdim: true)
     }
 
+    /// Görünüm-only değişim: geri alma adımı eklemez ve notu düzenlendi saymaz; ancak konumlara
+    /// bağımlı görünüm eklentileri (kod renklendirme, katlama, içindekiler, bulucu, uyarı
+    /// çerçeveleri) konumlar kaydığı için yenilenmek zorundadır. Tablo yeniden sarması bunu
+    /// kullanır; seçim, çağıranın mantıksal konum eşlemesiyle korunur. Tampon değişimi
+    /// programatik olduğundan aynalama tetiklenmez.
+    func gorunumuSessizDegistir(_ aralik: NSRange, ile yeni: NSAttributedString, secim hedef: NSRange? = nil) {
+        guard !yokEdildi, mevcutURL != nil, aralik.location >= 0, aralik.length >= 0,
+              aralik.location <= anlamsalBelge.length, aralik.length <= anlamsalBelge.length - aralik.location,
+              GtkKoprusu.aynalamaHatasi(tampon) == nil else { return }
+        let secimOnceki = hedef ?? secim
+        imlecIzlenmiyor = true
+        sessizDegisimYapiliyor = true
+        LinuxGorseller.kaydiDurdur(tampon)
+        adaptor.degistir(aralik, ile: yeni)
+        LinuxGorseller.kaydiSurdur(tampon)
+        sessizDegisimYapiliyor = false
+        let uzunluk = anlamsalBelge.length
+        let konum = min(max(secimOnceki.location, 0), uzunluk)
+        let sinir = min(max(NSMaxRange(secimOnceki), konum), uzunluk)
+        LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: konum, length: sinir - konum))
+        imlecIzlenmiyor = false
+        gorunumKancalariniBildir()
+    }
+
+    /// Sessiz değişimin görünüm kancalarını ana döngüde bir kez çalıştırır: kayıt kirlenmez,
+    /// nesil artmaz (bekleyen işler geçersiz kılınmaz); yine de konumlar yenilenir.
+    private func gorunumKancalariniBildir() {
+        guard !sessizBildirimBekliyor else { return }
+        sessizBildirimBekliyor = true
+        let beklenen = nesil
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self else { return }
+            self.sessizBildirimBekliyor = false
+            guard self.nesil == beklenen, !self.yokEdildi else { return }
+            for kanca in self.degisiklikSonrasi { kanca() }
+        }
+    }
+
     /// Değer nil ise biçim kaldırılır; boş seçimde yalnızca sonraki yazım etkilenir.
     func satirIciBicimUygula(_ anahtar: NSAttributedString.Key, deger: Any?) {
         guard editorEtkin, GtkKoprusu.aynalamaHatasi(tampon) == nil else { return }
@@ -1072,14 +1119,28 @@ final class LinuxEditor {
               aralik.length <= anlamsalBelge.length - aralik.location else { return }
         // GTK tek eklemeyi önceki yazıma birleştirir. Eklenti eklemesi dolu paragrafın
         // değiştirilmesiyle (silme + ekleme) kendi kullanıcı adımında kalır.
-        let kapsam = numarala ? listeAraliginiGenislet(aralik) :
+        var kapsam = numarala ? listeAraliginiGenislet(aralik) :
             ayriAdim && aralik.length == 0 && ns.length > 0
                 ? ns.paragraphRange(for: NSRange(location: min(aralik.location, ns.length - 1), length: 0)) : aralik
-        let eklenecek = NSMutableAttributedString(attributedString: anlamsalBelge.attributedSubstring(from: kapsam))
+        var eklenecek = NSMutableAttributedString(attributedString: anlamsalBelge.attributedSubstring(from: kapsam))
         eklenecek.replaceCharacters(in: NSRange(location: aralik.location - kapsam.location, length: aralik.length), with: yeni)
         var yeniSecim = NSRange(location: hedef.location - kapsam.location, length: hedef.length)
         if numarala { blokNumaralariniGuncelle(eklenecek, secim: &yeniSecim) }
         yeniSecim.location += kapsam.location
+        // Ortak geçiş: tabloya dokunan programatik değişiklik modele işlenir (yapıştır,
+        // bul-değiştir, biçim, blok menüsü...). Tümüyle kapsanan tablo (silme, geri alma,
+        // hücre kaydı) olduğu gibi geçer; kısmen dokunulan tablo yeniden sarılarak modele yazılır.
+        if let uyarlama = LinuxTablolar.blokDuzenlemeyiUyarla(editor: self, kapsam: kapsam,
+                                                              eklenecek: eklenecek, aralik: aralik,
+                                                              yeni: yeni, secim: yeniSecim) {
+            switch uyarlama {
+            case .iptal: return
+            case let .gecir(yeniKapsam, yeniIcerik, yeniSecimFinal):
+                kapsam = yeniKapsam
+                eklenecek = NSMutableAttributedString(attributedString: yeniIcerik)
+                yeniSecim = yeniSecimFinal
+            }
+        }
         imlecIzlenmiyor = true
         gtk_text_buffer_begin_user_action(tampon)
         LinuxGorseller.birlesmeyiKes(tampon)

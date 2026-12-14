@@ -78,6 +78,18 @@ enum LinuxGorseller {
     static func birlesmeyiKes(_ tampon: UnsafeMutablePointer<GtkTextBuffer>) {
         yonetici(tampon)?.birlesmeyiKes()
     }
+
+    /// Görünüm-only değişimlerde (tablo yeniden sarması) geçmişe adım yazılmaz; sayaç iç içe
+    /// kullanıma dayanır, `kaydiSurdur` her `kaydiDurdur` için bir kez çağrılır.
+    static func kaydiDurdur(_ tampon: UnsafeMutablePointer<GtkTextBuffer>) {
+        guard let yonetici = yonetici(tampon) else { return }
+        yonetici.kayitDurdurSayaci += 1
+    }
+
+    static func kaydiSurdur(_ tampon: UnsafeMutablePointer<GtkTextBuffer>) {
+        guard let yonetici = yonetici(tampon) else { return }
+        yonetici.kayitDurdurSayaci = max(0, yonetici.kayitDurdurSayaci - 1)
+    }
 }
 
 private final class LinuxGorselYoneticisi {
@@ -88,9 +100,21 @@ private final class LinuxGorselYoneticisi {
     private var nesil = 0
     private var gecmisURL: URL?
     private var surum = 0
+    /// Adımın kaydedildiği tabloların sarma sınırları (kimlik → sınır, `0` sınırsız).
+    /// Sessiz yeniden sarma konumları kaydırdığı için adım, tablolar kayıt anındaki
+    /// genişliklerine döndürülerek uygulanır; sonra güncel sınıra yeniden sarılır.
+    fileprivate struct AdimSinirlari {
+        /// Adım öncesi belgede tabloların sınırları.
+        var onceki: [String: Int] = [:]
+        /// `eski` metnindeki tabloların sınırları (yinelemede geri yüklenir).
+        var eski: [String: Int] = [:]
+        /// `yeni` metnindeki tabloların sınırları (geri almada geri yüklenir).
+        var yeni: [String: Int] = [:]
+    }
     fileprivate enum Adim {
         /// `imlecBasta`: silme, imleç silinen aralığın başındayken (Delete) yapıldı; geri almada imleç oraya döner.
-        case aralik(konum: Int, eski: NSAttributedString, yeni: NSAttributedString, imlecBasta: Bool = false)
+        case aralik(konum: Int, eski: NSAttributedString, yeni: NSAttributedString, imlecBasta: Bool = false,
+                    sinirlar: AdimSinirlari? = nil)
         case ustbilgi(eski: SayfaUstbilgisi, yeni: SayfaUstbilgisi)
     }
     private var geri: [[Adim]] = [], ileri: [[Adim]] = []
@@ -103,6 +127,8 @@ private final class LinuxGorselYoneticisi {
     private var zincirDisi = false
     /// Tek zincirde birleşen yazı/silme uzunluğu (UTF-16) bu sınıra varınca yeni adım açılır.
     private static let zincirSiniri = 100
+    /// `kaydiDurdur` sayacı; sıfırdan büyükken `kaydet` adım yazmaz.
+    fileprivate var kayitDurdurSayaci = 0
 
     init(pencere: LinuxPencere, editor: LinuxEditor) { self.pencere = pencere; self.editor = editor }
     deinit { bekleyen?() }
@@ -180,14 +206,25 @@ private final class LinuxGorselYoneticisi {
     private func genisligiGuncelle() { for hucre in hucreler { hucre.genisligiGuncelle() } }
 
     func kaydet(aralik: NSRange, eski: NSAttributedString, yeni: NSAttributedString) {
+        guard kayitDurdurSayaci == 0, !geriAliniyor else { return }
         // Silme sinyali tampon değişmeden gelir; imleç hâlâ özgün konumdadır.
         var imlecBasta = false
         if let tampon = editor?.tampon, eski.length > 0, yeni.length == 0 {
             let imlec = LinuxMetinDonusumu.secim(tampon)
             imlecBasta = imlec.length == 0 && imlec.location == aralik.location
         }
+        // Belge burada adım öncesi durumdadır; tabloların sınırları fotoğraflanır ki
+        // sessiz yeniden sarma sonrası mutlak konumlar yine de doğru yere denk gelsin.
+        var sinirlar: AdimSinirlari?
+        if let editor {
+            let onceki = editor.belgeyiOku { LinuxTablolar.sinirHaritasi($0) }
+            if !onceki.isEmpty || eski.string.contains("┌") || yeni.string.contains("┌") {
+                sinirlar = AdimSinirlari(onceki: onceki, eski: LinuxTablolar.sinirHaritasi(eski),
+                                          yeni: LinuxTablolar.sinirHaritasi(yeni))
+            }
+        }
         adimEkle(.aralik(konum: aralik.location, eski: NSAttributedString(attributedString: eski),
-                         yeni: NSAttributedString(attributedString: yeni), imlecBasta: imlecBasta))
+                         yeni: NSAttributedString(attributedString: yeni), imlecBasta: imlecBasta, sinirlar: sinirlar))
     }
 
     /// Geri alma/yineleme sırasında uygulanan adımlar kaydedilmez; `ileri` yalnızca yeni adımla temizlenir.
@@ -221,14 +258,14 @@ private final class LinuxGorselYoneticisi {
     }
 
     private static func tekHarfMi(_ adim: Adim) -> Bool {
-        guard case let .aralik(_, eski, yeni, _) = adim else { return false }
+        guard case let .aralik(_, eski, yeni, _, _) = adim else { return false }
         return eski.length == 0 ? yeni.string.count == 1 : yeni.length == 0 && eski.string.count == 1
     }
 
     /// Yazma: bitişik ekleme. Silme: Backspace (öncesi) ya da Delete (aynı konum). Boşluktan sonra yeni kelime
     /// başlayınca, satır sonu gelince, zincir `zincirSiniri`na varınca ya da yazma/silme değişince nil döner.
     private static func birlestir(_ a: Adim, _ b: Adim) -> Adim? {
-        guard case let .aralik(k1, e1, y1, bas1) = a, case let .aralik(k2, e2, y2, _) = b,
+        guard case let .aralik(k1, e1, y1, bas1, s1) = a, case let .aralik(k2, e2, y2, _, _) = b,
               max(e1.length, y1.length) < zincirSiniri,
               !e2.string.contains("\n"), !y2.string.contains("\n") else { return nil }
         func bosluk(_ s: NSAttributedString, sondaki: Bool) -> Bool {
@@ -238,17 +275,18 @@ private final class LinuxGorselYoneticisi {
         if e1.length == 0, e2.length == 0, k2 == k1 + y1.length {
             guard !bosluk(y1, sondaki: true) || bosluk(y2, sondaki: false) else { return nil }
             toplam.append(y1); toplam.append(y2)
-            return .aralik(konum: k1, eski: e1, yeni: toplam)
+            // Birleşen adımlar aynı genişlikte yazıldı; fotoğraf ilk adımınkiyle geçerlidir.
+            return .aralik(konum: k1, eski: e1, yeni: toplam, sinirlar: s1)
         }
         guard y1.length == 0, y2.length == 0, e1.length > 0, e2.length > 0 else { return nil }
         if k2 + e2.length == k1 {
             guard !bosluk(e1, sondaki: false) || bosluk(e2, sondaki: false) else { return nil }
             toplam.append(e2); toplam.append(e1)
-            return .aralik(konum: k2, eski: toplam, yeni: y1)
+            return .aralik(konum: k2, eski: toplam, yeni: y1, sinirlar: s1)
         }
         guard k2 == k1, !bosluk(e1, sondaki: true) || bosluk(e2, sondaki: false) else { return nil }
         toplam.append(e1); toplam.append(e2)
-        return .aralik(konum: k1, eski: toplam, yeni: y1, imlecBasta: bas1)
+        return .aralik(konum: k1, eski: toplam, yeni: y1, imlecBasta: bas1, sinirlar: s1)
     }
 
     /// Ctrl+Z/Y, Düzen menüsü ve başlık çubuğu düğmeleri tek yoldan geçer; adım türüne göre uygulanır.
@@ -262,7 +300,15 @@ private final class LinuxGorselYoneticisi {
         defer { geriAliniyor = false }
         for adim in ileriMi ? adimlar : adimlar.reversed() {
             switch adim {
-            case let .aralik(konum, eski, yeni, imlecBasta):
+            case let .aralik(konum, eski, yeni, imlecBasta, sinirlar):
+                // Adım mutlak konumu kayıt anındaki tabloların genişliğine göre tutar;
+                // sessiz yeniden sarma sonrası önce o genişlikler geri yüklenir, adım
+                // uygulanır, grup bitince güncel sınıra yeniden sarılır.
+                if let sinirlar {
+                    var harita = sinirlar.onceki
+                    for (kimlik, sinir) in (ileriMi ? sinirlar.eski : sinirlar.yeni) { harita[kimlik] = sinir }
+                    LinuxTablolar.sinirlariGeriYukle(editor: editor, harita: harita)
+                }
                 editor.aralikDegistir(NSRange(location: konum, length: ileriMi ? eski.length : yeni.length),
                                       ile: ileriMi ? yeni : eski,
                                       secim: !ileriMi && imlecBasta ? NSRange(location: konum, length: 0) : nil)
@@ -270,6 +316,7 @@ private final class LinuxGorselYoneticisi {
                 editor.ustbilgiyiUygula(ileriMi ? yeni : eski)
             }
         }
+        LinuxTablolar.guncelSiniriUygula(editor: editor)
         if ileriMi { geri.append(adimlar) } else { ileri.append(adimlar) }
     }
 

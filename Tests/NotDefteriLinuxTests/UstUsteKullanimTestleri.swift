@@ -52,7 +52,7 @@ final class UstUsteKullanimTestleri: XCTestCase {
         try XCTSkipUnless(GrafikTestOrtami.hazir, "GTK grafik ekranı yok.")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
                           "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.UstUste", G_APPLICATION_NON_UNIQUE))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.UstUste-" + UUID().uuidString, GApplicationFlags(rawValue: 1 << 5)))
         defer { g_object_unref(UnsafeMutableRawPointer(uygulama)) }
         XCTAssertNotEqual(g_application_register(UnsafeMutableRawPointer(uygulama).assumingMemoryBound(to: GApplication.self), nil, nil), 0)
         let pencere = LinuxPencere(uygulama: uygulama)
@@ -86,7 +86,7 @@ final class UstUsteKullanimTestleri: XCTestCase {
         for adim in 0..<adimSayisi {
             let uzunluk = editor.belge.length
             let islem: String
-            switch Int.random(in: 0..<11, using: &r) {
+            switch Int.random(in: 0..<13, using: &r) {
             case 0, 1:
                 let kelime = ["a", "kod ", "Ölç", "**", "- ", "> ", "|", "1. ", "`x`", "🐈"].randomElement(using: &r)!
                 islem = "yaz(\(kelime))"; gtk_text_buffer_insert_interactive_at_cursor(editor.tampon, kelime, -1, 1)
@@ -102,7 +102,21 @@ final class UstUsteKullanimTestleri: XCTestCase {
             case 7: let f: CGFloat = Bool.random(using: &r) ? 1 : -1; islem = "punto(\(f))"; editor.puntoDegistir(fark: f)
             case 8: let s = Int.random(in: 0...3, using: &r); islem = "baslik(\(s))"; editor.baslikSeviyesiUygula(s)
             case 9: islem = "geriAl"; editor.geriAlIstendi(ileri: false)
-            default: islem = "yinele"; editor.geriAlIstendi(ileri: true)
+            case 10: islem = "yinele"; editor.geriAlIstendi(ileri: true)
+            case 11:
+                // Yapıştırma yolu: rastgele konuma programatik ekleme (hücreye de düşebilir).
+                let konum = Int.random(in: 0...uzunluk, using: &r)
+                islem = "yapistir(\(konum))"; editor.aralikDegistir(NSRange(location: konum, length: 0),
+                                                                     ile: NSAttributedString(string: "yapıştır "))
+            default:
+                // Bul-değiştir yolu: rastgele sözcüğün ilk eşleşmesini programatik değiştir.
+                let hedef = ["a", "1", "madde", "swift", "x"].randomElement(using: &r)!
+                let belgeMetni = editor.belge.string as NSString
+                let eslesme = belgeMetni.range(of: hedef)
+                if eslesme.location != NSNotFound {
+                    islem = "bulDegistir(\(hedef))"
+                    editor.aralikDegistir(eslesme, ile: NSAttributedString(string: "B"))
+                } else { islem = "bulDegistirYok" }
             }
             olaylariIsle()
             gecmis.append(islem)

@@ -679,8 +679,10 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
            (oncekiBlok?.tur == .alinti && blok?.tur == .uyari) {
             sonuc += sonuc.hasSuffix("\r\n") ? "\r\n" : sonuc.hasSuffix("\r") ? "\r" : "\n"
         }
+        var tamTablo = false
         if tabloGorseli, let kapsam = tabloGorselKapsami(ns, baslangic: konum) {
             aralik = kapsam
+            tamTablo = true
         } else if kodBlogu {
             _ = metin.attribute(kKodBloguAnahtari, at: konum, longestEffectiveRange: &aralik,
                                 in: NSRange(location: 0, length: metin.length))
@@ -689,13 +691,23 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
             aralik = NSRange(location: konum, length: NSMaxRange(satir) - konum)
         }
         let parca = metin.attributedSubstring(from: aralik)
-        // Linux kutu tablosu: model değişmediyse kendi Markdown'ı, yoksa çerçeveden geri çözülür.
-        if tabloGorseli, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)),
-           model.gorsel().metin == parca.string {
-            sonuc += model.markdown()
-            oncekiBlok = blok
-            konum = NSMaxRange(aralik)
-            continue
+        // Linux kutu tablosu: görsel modelle aynıysa kayıt/kopya kaynak Markdown'dan gider.
+        // Görsel ayrılmışsa (programatik değişiklik modeli atladıysa) eski kaynak kullanılmaz;
+        // önce parça geometrisiyle görselden kurtarılır, kurtarılamazsa ham görsel genel yolda
+        // korunur. Kısmi seçimde bu dal çalışmaz.
+        if tamTablo, parca.length > 0, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)) {
+            if model.gorsel().metin == parca.string {
+                sonuc += model.markdown()
+                oncekiBlok = blok
+                konum = NSMaxRange(aralik)
+                continue
+            }
+            if let kurtarilan = tabloModeliniGorseldenKurtar(model, gorselMetni: parca.string) {
+                sonuc += kurtarilan.markdown()
+                oncekiBlok = blok
+                konum = NSMaxRange(aralik)
+                continue
+            }
         }
         let kanonik = tabloGorseli ? (tabloGorselindenMarkdownUret(parca.string) ?? kanonikMarkdownUret(parca))
             : kanonikMarkdownUret(parca)
@@ -712,6 +724,20 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
         if kodBlogu, NSMaxRange(aralik) < metin.length, !sonuc.hasSuffix("\n") { sonuc += "\n" }
         oncekiBlok = blok
         konum = NSMaxRange(aralik)
+    }
+    return sonuc
+}
+
+/// Belgede görseli modelinden ayrılmış ve görselden de kurtarılamayan tablo var mı?
+/// Kayıt bekçisi bunu dosyaya yazmak yerine hata gösterir; eski dosya korunur.
+package func tabloUyumsuzlukVarMi(_ metin: NSAttributedString) -> Bool {
+    var sonuc = false
+    metin.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: metin.length)) { _, alt, _ in
+        guard !sonuc, alt.length > 0,
+              let model = TabloModeli(oznitelik: metin.attribute(kTabloModeliAnahtari, at: alt.location, effectiveRange: nil)) else { return }
+        let parca = metin.attributedSubstring(from: alt)
+        if model.gorsel().metin != parca.string,
+           tabloModeliniGorseldenKurtar(model, gorselMetni: parca.string) == nil { sonuc = true }
     }
     return sonuc
 }
@@ -764,13 +790,10 @@ private func tabloGorselKapsami(_ ns: NSString, baslangic: Int) -> NSRange? {
     return nil
 }
 
-private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedString {
-    let model = TabloModeli(markdown: tablo.kaynak)
-    let gorsel = model?.gorsel() ?? tabloGorunumunuUret(baslik: tablo.baslik, govde: tablo.govde)
+private func tabloGorseliniKur(gorsel: TabloGorsel, kimlik: String, kaynak: MarkdownKaynagi, model: TabloModeli?) -> NSAttributedString {
     let sonuc = NSMutableAttributedString(string: "")
     let ns = NSString(string: gorsel.metin)
     var konum = 0, satir = 0
-    let kimlik = UUID().uuidString
     while konum < ns.length {
         let aralik = ns.lineRange(for: NSRange(location: konum, length: 0))
         // Izgara ham hücre metniyle birebir kalmalı; satır içi Markdown çözülürse sütunlar kayar.
@@ -783,12 +806,25 @@ private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedSt
         konum = NSMaxRange(aralik)
         satir += 1
     }
-    let kanonik = tabloGorselindenMarkdownUret(gorsel.metin) ?? tablo.kaynak
-    let kaynak = MarkdownKaynagi(metin: tablo.kaynak, kanonik: kanonik)
     let tumu = NSRange(location: 0, length: sonuc.length)
     sonuc.addAttribute(kMarkdownKaynakAnahtari, value: kaynak.oznitelikDegeri, range: tumu)
     if let model { sonuc.addAttribute(kTabloModeliAnahtari, value: model.oznitelikDegeri, range: tumu) }
     return sonuc
+}
+
+private func tabloGorseliniUret(_ tablo: TabloMarkdownParcasi) -> NSAttributedString {
+    let model = TabloModeli(markdown: tablo.kaynak)
+    let gorsel = model?.gorsel() ?? tabloGorunumunuUret(baslik: tablo.baslik, govde: tablo.govde)
+    let kanonik = tabloGorselindenMarkdownUret(gorsel.metin) ?? tablo.kaynak
+    return tabloGorseliniKur(gorsel: gorsel, kimlik: UUID().uuidString,
+                             kaynak: MarkdownKaynagi(metin: tablo.kaynak, kanonik: kanonik), model: model)
+}
+
+/// Hücre modeli olan tablonun kutulu görselini kurar; kimlik korunur. Kanonik kaynak modelin
+/// Markdown'ının kendisidir: sarılan görselden tahminle Markdown üretilmez.
+package func tabloModeliGorseliUret(_ model: TabloModeli, kimlik: String = UUID().uuidString) -> NSAttributedString {
+    tabloGorseliniKur(gorsel: model.gorsel(), kimlik: kimlik,
+                      kaynak: MarkdownKaynagi(metin: model.markdown(), kanonik: model.markdown()), model: model)
 }
 
 /// Not geçişlerinde (A → B → A) aynı sayfa yeniden ayrıştırılmasın. Ayrıştırma saf bir işlevdir:
