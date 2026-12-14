@@ -67,7 +67,7 @@ final class TabloSarilanTestleri: XCTestCase {
         try XCTSkipUnless(Self.gtkHazir, "GTK grafik ekranı yok.")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
                           "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedTable", GApplicationFlags(rawValue: 1 << 5)))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedTable-" + UUID().uuidString, GApplicationFlags(rawValue: 1 << 5)))
         defer { g_object_unref(UnsafeMutableRawPointer(uygulama)) }
         XCTAssertNotEqual(g_application_register(UnsafeMutableRawPointer(uygulama).assumingMemoryBound(to: GApplication.self), nil, nil), 0)
         let pencere = LinuxPencere(uygulama: uygulama)
@@ -194,7 +194,7 @@ final class TabloSarilanTestleri: XCTestCase {
     // MARK: - Genişlik değişiminde geçmiş (issue #25 düzeltmeleri)
 
     private func ac(_ icerik: String, _ en: Int32) throws -> (pencere: LinuxPencere, editor: LinuxEditor, url: URL) {
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedHistory", GApplicationFlags(rawValue: 1 << 5)))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedHistory-" + UUID().uuidString, GApplicationFlags(rawValue: 1 << 5)))
         let pencere = LinuxPencere(uygulama: uygulama)
         let editor = LinuxEditor(pencere: pencere)
         pencere.editor = editor
@@ -490,7 +490,7 @@ final class TabloSarilanTestleri: XCTestCase {
         try XCTSkipUnless(Self.gtkHazir, "GTK grafik ekranı yok.")
         try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
                           "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
-        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedCodeColors", GApplicationFlags(rawValue: 1 << 5)))
+        let uygulama = try XCTUnwrap(gtk_application_new("org.notdefteri.WrappedCodeColors-" + UUID().uuidString, GApplicationFlags(rawValue: 1 << 5)))
         defer { g_object_unref(UnsafeMutableRawPointer(uygulama)) }
         let pencere = LinuxPencere(uygulama: uygulama)
         defer { gtk_window_destroy(nd_window(pencere.pencere)) }

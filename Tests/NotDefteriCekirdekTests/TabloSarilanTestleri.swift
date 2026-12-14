@@ -250,4 +250,41 @@ final class TabloSarilanTestleri: XCTestCase {
         let parca = belge.attributedSubstring(from: NSRange(location: 7, length: 10))
         XCTAssertNotEqual(markdownMetniUret(parca), md)
     }
+
+    func testSarilmisGorseldekiDuzenlemeKaydaGirer() throws {
+        let md = "| Ad | Değer |\n| --- | --- |\n| çok uzun bir hücre değeri | kısa |\n"
+        for sinir in [18, nil] as [Int?] {
+            let model = try XCTUnwrap(TabloModeli(markdown: md, enCokKarakterSutunu: sinir))
+            let belge = NSMutableAttributedString(string: "önce\n\n")
+            belge.append(tabloModeliGorseliUret(model, kimlik: "tablo-1"))
+            belge.append(NSAttributedString(string: "sonra\n"))
+            // Görseli doğrudan değiştir (programatik yolun modeli atlatan hâli).
+            let ns = belge.string as NSString
+            let hedef = ns.range(of: "hücre")
+            XCTAssertNotEqual(hedef.location, NSNotFound)
+            belge.replaceCharacters(in: hedef, with: "kalın")
+            let kayit = markdownMetniUret(belge)
+            XCTAssertTrue(kayit.contains("| çok uzun bir kalın değeri |"),
+                          "görseldeki sözcük kayda girmeli (sınır: \(String(describing: sinir))):\n\(kayit)")
+            XCTAssertFalse(kayit.contains("hücre değeri"), "eski kaynak sessizce kullanılmamalı")
+            XCTAssertFalse(tabloUyumsuzlukVarMi(belge), "kurtarılabilen uyumsuzluk kayıt bekçisini durdurmamalı")
+        }
+    }
+
+    func testKurtarilamayanUyumsuzlukHamMetniKorurVeIsaretlenir() throws {
+        let md = "| Ad | Değer |\n| --- | --- |\n| çok uzun bir hücre değeri | kısa |\n"
+        let model = try XCTUnwrap(TabloModeli(markdown: md, enCokKarakterSutunu: 18))
+        let belge = NSMutableAttributedString(string: "önce\n\n")
+        belge.append(tabloModeliGorseliUret(model, kimlik: "tablo-1"))
+        belge.append(NSAttributedString(string: "sonra\n"))
+        XCTAssertFalse(tabloUyumsuzlukVarMi(belge), "tutarlı tablo işaretlenmemeli")
+        let ns = belge.string as NSString
+        // Çerçeveyi boz ve hücreye sözcük ekle: kurtarma çalışmaz, metin kaybolmamalı.
+        belge.replaceCharacters(in: ns.range(of: "┌"), with: "X")
+        let ns2 = belge.string as NSString
+        belge.replaceCharacters(in: ns2.range(of: "hücre"), with: "kalın")
+        XCTAssertTrue(tabloUyumsuzlukVarMi(belge), "kurtarılamayan uyumsuzluk kayıt bekçisine işaretlenmeli")
+        let kayit = markdownMetniUret(belge)
+        XCTAssertTrue(kayit.contains("kalın"), "ham görseldeki metin korunmalı:\n\(kayit)")
+    }
 }

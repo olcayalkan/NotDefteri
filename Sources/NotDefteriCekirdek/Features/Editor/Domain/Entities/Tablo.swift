@@ -315,6 +315,71 @@ package func tabloGorselindenMarkdownUret(_ metin: String) -> String? {
     return sonuc
 }
 
+/// Görseli modelinden ayrılmış tabloyu eski modelin parça geometrisiyle kurtarır.
+/// Çerçeve sağlam ve satır sayısı aynıysa her hücrenin yeni metni görselden okunur:
+/// dokunulmayan parçalar kaynak dilimini aynen korur, dokunulan parça görseli alır ve
+/// kesim boşluğu eski dilimden geri konur. Çerçeve bozuksa ya da hücrede gerçek `│`
+/// varsa `nil` döner; çağıran ham metni korumak ya da kaydı durdurmak zorundadır.
+package func tabloModeliniGorseldenKurtar(_ model: TabloModeli, gorselMetni: String) -> TabloModeli? {
+    var satirlar = gorselMetni.components(separatedBy: "\n")
+    if satirlar.last?.isEmpty == true { satirlar.removeLast() }
+    let eskiGorsel = model.gorsel()
+    guard satirlar.count == eskiGorsel.satirTurleri.count, model.satirSayisi >= 2, model.sutunSayisi >= 2 else { return nil }
+    func cerceveMi(_ satir: String, sol: Character, ara: Character, sag: Character) -> Bool {
+        guard satir.first == sol, satir.last == sag else { return false }
+        return satir.dropFirst().dropLast().allSatisfy { $0 == "─" || $0 == ara }
+    }
+    guard cerceveMi(satirlar.first!, sol: "┌", ara: "┬", sag: "┐"),
+          cerceveMi(satirlar.last!, sol: "└", ara: "┴", sag: "┘") else { return nil }
+    var parcaMetinleri: [[[String]]] = []
+    var indis = 1
+    for r in 0..<model.satirSayisi {
+        var sutunParcalari: [[String]] = Array(repeating: [], count: model.sutunSayisi)
+        let satirSayisi = max(1, (0..<model.sutunSayisi).map { model.hucreParcalari(satir: r, sutun: $0)?.count ?? 0 }.max() ?? 1)
+        for _ in 0..<satirSayisi {
+            guard indis < satirlar.count else { return nil }
+            let satir = satirlar[indis]; indis += 1
+            guard satir.hasPrefix("│"), satir.hasSuffix("│") else { return nil }
+            let segs = satir.dropFirst().dropLast()
+                .split(separator: "│", omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+            guard segs.count == model.sutunSayisi else { return nil }
+            for sutun in segs.indices { sutunParcalari[sutun].append(segs[sutun]) }
+        }
+        if r == 0 {
+            guard indis < satirlar.count, cerceveMi(satirlar[indis], sol: "├", ara: "┼", sag: "┤") else { return nil }
+            indis += 1
+        }
+        parcaMetinleri.append(sutunParcalari)
+    }
+    guard indis == satirlar.count - 1 else { return nil }
+    var sonuc = model
+    for r in 0..<model.satirSayisi {
+        for sutun in 0..<model.sutunSayisi {
+            guard let eskiGorunen = model.gorunenMetin(satir: r, sutun: sutun),
+                  let parcalar = model.hucreParcalari(satir: r, sutun: sutun) else { return nil }
+            let ns = eskiGorunen as NSString
+            var yeniGorunen = ""
+            for (i, parca) in parcalar.enumerated() {
+                let dilim = parca.kaynakAralik.location <= ns.length
+                    && NSMaxRange(parca.kaynakAralik) <= ns.length
+                    ? ns.substring(with: parca.kaynakAralik) : ""
+                let eskiVisual = String(dilim.reversed().drop(while: { $0 == " " }).reversed())
+                guard i < parcaMetinleri[r][sutun].count else { return nil }
+                let yeniVisual = parcaMetinleri[r][sutun][i]
+                if yeniVisual == eskiVisual {
+                    yeniGorunen += dilim
+                } else {
+                    // Kesim boşluğu görselde çizilmez; eski dilimin sondaki boşluğu kaynakta kalır.
+                    yeniGorunen += yeniVisual + String(dilim.reversed().prefix(while: { $0 == " " }).reversed())
+                }
+            }
+            if yeniGorunen != eskiGorunen, !sonuc.hucreyiGuncelle(satir: r, sutun: sutun, metin: yeniGorunen) { return nil }
+        }
+    }
+    return sonuc
+}
+
 /// İlk başlığı seçer; kullanıcı yazmaya başlayınca tablo doğrudan adlandırılabilir.
 package func tabloIlkHucreAraligi(sutun: Int) -> NSRange {
     let gorsel = tabloGorunumunuUret(baslik: (1...sutun).map { "Başlık \($0)" },

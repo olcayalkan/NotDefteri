@@ -679,6 +679,12 @@ final class LinuxEditor {
     /// Sürüm geçmişi kayıttan sonra yazılır.
     private func kaydetSonucu(_ url: URL, bildir: Bool) -> KayitSonucu {
         if let neden = adaptor.aynalamaHatasi() { return .hata(kayitHatasi(neden, url: url, bildir: bildir)) }
+        // Görselden kurtarılamayan uyumsuz tablo sessizce eski kaynakla yazılamaz; hata
+        // gösterilir ve eski dosya korunur (kurtarılabilen uyumsuzluk markdownMetniUret'te gider).
+        if tabloUyumsuzlukVarMi(anlamsalBelge) {
+            return .hata(kayitHatasi("Tablo görseli modeliyle uyuşmuyor ve kurtarılamadı; eski dosya korundu.",
+                                      url: url, bildir: bildir))
+        }
         do { try notlarYolunuDogrula(url) }
         catch { return .hata(kayitHatasi(error.localizedDescription, url: url, bildir: bildir)) }
         var klasorMu: ObjCBool = false
@@ -1113,14 +1119,28 @@ final class LinuxEditor {
               aralik.length <= anlamsalBelge.length - aralik.location else { return }
         // GTK tek eklemeyi önceki yazıma birleştirir. Eklenti eklemesi dolu paragrafın
         // değiştirilmesiyle (silme + ekleme) kendi kullanıcı adımında kalır.
-        let kapsam = numarala ? listeAraliginiGenislet(aralik) :
+        var kapsam = numarala ? listeAraliginiGenislet(aralik) :
             ayriAdim && aralik.length == 0 && ns.length > 0
                 ? ns.paragraphRange(for: NSRange(location: min(aralik.location, ns.length - 1), length: 0)) : aralik
-        let eklenecek = NSMutableAttributedString(attributedString: anlamsalBelge.attributedSubstring(from: kapsam))
+        var eklenecek = NSMutableAttributedString(attributedString: anlamsalBelge.attributedSubstring(from: kapsam))
         eklenecek.replaceCharacters(in: NSRange(location: aralik.location - kapsam.location, length: aralik.length), with: yeni)
         var yeniSecim = NSRange(location: hedef.location - kapsam.location, length: hedef.length)
         if numarala { blokNumaralariniGuncelle(eklenecek, secim: &yeniSecim) }
         yeniSecim.location += kapsam.location
+        // Ortak geçiş: tabloya dokunan programatik değişiklik modele işlenir (yapıştır,
+        // bul-değiştir, biçim, blok menüsü...). Tümüyle kapsanan tablo (silme, geri alma,
+        // hücre kaydı) olduğu gibi geçer; kısmen dokunulan tablo yeniden sarılarak modele yazılır.
+        if let uyarlama = LinuxTablolar.blokDuzenlemeyiUyarla(editor: self, kapsam: kapsam,
+                                                              eklenecek: eklenecek, aralik: aralik,
+                                                              yeni: yeni, secim: yeniSecim) {
+            switch uyarlama {
+            case .iptal: return
+            case let .gecir(yeniKapsam, yeniIcerik, yeniSecimFinal):
+                kapsam = yeniKapsam
+                eklenecek = NSMutableAttributedString(attributedString: yeniIcerik)
+                yeniSecim = yeniSecimFinal
+            }
+        }
         imlecIzlenmiyor = true
         gtk_text_buffer_begin_user_action(tampon)
         LinuxGorseller.birlesmeyiKes(tampon)

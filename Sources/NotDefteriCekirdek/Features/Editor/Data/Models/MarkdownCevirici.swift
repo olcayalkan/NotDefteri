@@ -691,16 +691,23 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
             aralik = NSRange(location: konum, length: NSMaxRange(satir) - konum)
         }
         let parca = metin.attributedSubstring(from: aralik)
-        // Linux kutu tablosu: görsel modelle aynıysa ya da sınırlı (sarılan) görsel ise
-        // kayıt/kopya her zaman kaynak Markdown'dan gider; sarılan görsel geri ayrıştırılıp
-        // fazladan satır üretmez. Sınırsız görseldeki doğrudan metin değişikliği eski yolla
-        // (tek satırlık çerçeve) geri çözülür. Kısmi seçimde bu dal çalışmaz.
-        if tamTablo, parca.length > 0, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)),
-           model.gorsel().metin == parca.string || model.enCokKarakterSutunu != nil {
-            sonuc += model.markdown()
-            oncekiBlok = blok
-            konum = NSMaxRange(aralik)
-            continue
+        // Linux kutu tablosu: görsel modelle aynıysa kayıt/kopya kaynak Markdown'dan gider.
+        // Görsel ayrılmışsa (programatik değişiklik modeli atladıysa) eski kaynak kullanılmaz;
+        // önce parça geometrisiyle görselden kurtarılır, kurtarılamazsa ham görsel genel yolda
+        // korunur. Kısmi seçimde bu dal çalışmaz.
+        if tamTablo, parca.length > 0, let model = TabloModeli(oznitelik: parca.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)) {
+            if model.gorsel().metin == parca.string {
+                sonuc += model.markdown()
+                oncekiBlok = blok
+                konum = NSMaxRange(aralik)
+                continue
+            }
+            if let kurtarilan = tabloModeliniGorseldenKurtar(model, gorselMetni: parca.string) {
+                sonuc += kurtarilan.markdown()
+                oncekiBlok = blok
+                konum = NSMaxRange(aralik)
+                continue
+            }
         }
         let kanonik = tabloGorseli ? (tabloGorselindenMarkdownUret(parca.string) ?? kanonikMarkdownUret(parca))
             : kanonikMarkdownUret(parca)
@@ -717,6 +724,20 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
         if kodBlogu, NSMaxRange(aralik) < metin.length, !sonuc.hasSuffix("\n") { sonuc += "\n" }
         oncekiBlok = blok
         konum = NSMaxRange(aralik)
+    }
+    return sonuc
+}
+
+/// Belgede görseli modelinden ayrılmış ve görselden de kurtarılamayan tablo var mı?
+/// Kayıt bekçisi bunu dosyaya yazmak yerine hata gösterir; eski dosya korunur.
+package func tabloUyumsuzlukVarMi(_ metin: NSAttributedString) -> Bool {
+    var sonuc = false
+    metin.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: metin.length)) { _, alt, _ in
+        guard !sonuc, alt.length > 0,
+              let model = TabloModeli(oznitelik: metin.attribute(kTabloModeliAnahtari, at: alt.location, effectiveRange: nil)) else { return }
+        let parca = metin.attributedSubstring(from: alt)
+        if model.gorsel().metin != parca.string,
+           tabloModeliniGorseldenKurtar(model, gorselMetni: parca.string) == nil { sonuc = true }
     }
     return sonuc
 }

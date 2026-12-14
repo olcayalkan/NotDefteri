@@ -168,5 +168,6 @@ Yalnızca tek dosyada kullanılanlar `private` kaldı.
 - `Tests/NotDefteriMacTests/IsaretciVeKutuTestleri.swift`: kutuda yazı silmenin kutuyu koruması, yeni kutunun altındaki boş satır, yapılacak kutusu boyutu/satır yüksekliği, numara hizası, sekmeli iç liste.
 - `Tests/NotDefteriMacTests/GorunumBaglamMenusuTestleri.swift`, `TabloCizimTestleri.swift`: sağ tık tema, boyut penceresi ve kenar panel satır genişliği.
 - `Tests/NotDefteriLinuxTests/GrafikTestOrtami.swift`: tüm grafik testleri için tek GTK başlatma ve gerçek ekran denetimi.
+- `Tests/NotDefteriLinuxTests/TabloProgramatikTestleri.swift`: tabloya yapıştırma, bul-değiştir, silme ve biçimin hücre modeline işlenmesi; dosyada, geri almada ve genişlik değişiminde metnin korunması.
 - `Tests/NotDefteriLinuxTests/SecimKorumaTestleri.swift`: #24 — satır içi biçim değişiminde seçimin hiç boşalmaması (`notify::has-selection` sayımı) ve geri almanın başlangıca dönmesi.
 - `Tests/NotDefteriCekirdekTests/Tablo*`, `KodBloguEnterTestleri`, `TemaAyarlariTestleri`: tablo kaynağı, açık kod çıkışı ve tema ayarı geçişi. `TabloSarilanTestleri` (çekirdek + Linux): sarma sınırı, parça/konum eşlemesi, sessiz yeniden sarmanın geri alma ve kayıtla ilişkisi.

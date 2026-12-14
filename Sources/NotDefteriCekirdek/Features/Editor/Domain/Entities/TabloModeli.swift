@@ -151,6 +151,12 @@ package struct TabloModeli {
         return nil
     }
 
+    /// Hücrenin görünen metni: kırpılmış, satır sonları `<br>` yazılışıyla. Görseldeki
+    /// parçaların kaynak aralıkları bu metne göre tutulur.
+    package func gorunenMetin(satir: Int, sutun: Int) -> String? {
+        gorunenBilgisi(satir: satir, sutun: sutun)?.gorunen
+    }
+
     /// Görünen metin (kırpılmış, `<br>` yazılışı) ile `hucre()` metni arasındaki karşılıklı
     /// konum eşlemesi. `<br>` görünen metinde dört birim, `hucre()` içinde tek satır sonudur.
     private func gorunenBilgisi(satir: Int, sutun: Int) -> (gorunen: String, kirpilmis: String, baslangic: Int)? {

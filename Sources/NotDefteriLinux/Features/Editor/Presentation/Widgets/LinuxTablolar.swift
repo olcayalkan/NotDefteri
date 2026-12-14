@@ -220,6 +220,550 @@ enum LinuxTablolar {
     }
 }
 
+/// `blokDuzenle` ortak geçişinin sonucu: işlem iptal (tablo bozulmadan uygulanamaz)
+/// ya da genişletilmiş aralık/içerik/seçim (belge konumlarında).
+enum LinuxTabloBlokUyarlamasi {
+    case iptal
+    case gecir(kapsam: NSRange, yeni: NSAttributedString, secim: NSRange)
+}
+
+private struct BicimIslemi {
+    let hucreKonumu: Int
+    let delta: Int
+}
+
+private struct HucreBicimHaritasi {
+    let satir: Int
+    let sutun: Int
+    let islemler: [BicimIslemi]
+}
+
+private enum TabloUyarlamaTuru {
+    case bicim([HucreBicimHaritasi])
+    case kurtarma(baslangic: (satir: Int, sutun: Int, gorunen: Int)?, eklemeBaslangici: Int,
+                   eklemeUzunlugu: Int, degisenUzunluk: Int)
+    case ekleme(baslangic: (satir: Int, sutun: Int), bitis: (satir: Int, sutun: Int),
+                hucreBas: Int, hucreSon: Int, eklemeBaslangici: Int, eklemeUzunlugu: Int,
+                degisenUzunluk: Int)
+    case tabloOncesi(eklenenUzunluk: Int)
+}
+
+private struct TabloUyarlamaKaydi {
+    let kimlik: String
+    let eskiModel: TabloModeli
+    let yeniModel: TabloModeli
+    let eskiSeg: NSAttributedString
+    let segTaban: NSRange
+    let tur: TabloUyarlamaTuru
+}
+
+extension LinuxTablolar {
+    /// Görseli modeliyle birebir eşleşmeyenler dahil belgede modelli tüm tablolar.
+    static func tumKayitlar(editor: LinuxEditor) -> [LinuxTabloKaydi] {
+        editor.belgeyiOku { belge in
+            var sonuc: [LinuxTabloKaydi] = []
+            belge.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: belge.length)) { deger, alt, _ in
+                guard let id = deger as? String,
+                      let model = TabloModeli(oznitelik: belge.attribute(kTabloModeliAnahtari, at: alt.location, effectiveRange: nil)) else { return }
+                sonuc.append(LinuxTabloKaydi(aralik: alt, kimlik: id, model: model))
+            }
+            return sonuc
+        }
+    }
+
+    /// Görünen hücre konumunun görseldeki karşılığı; parça sınırındaki konum önceki parçanın sonuna gider.
+    static func gorselKonumu(model: TabloModeli, satir: Int, sutun: Int, gorunenKonum: Int) -> Int? {
+        guard let parcalar = model.hucreParcalari(satir: satir, sutun: sutun) else { return nil }
+        // Parça sınırındaki konum sonraki parçanın başına gider; önceki parçanın görsel
+        // sonu kesim boşluğunu içermez, geriye çevrilince bir eksik dönerdi.
+        for (i, parca) in parcalar.enumerated() {
+            let son = NSMaxRange(parca.kaynakAralik)
+            if gorunenKonum >= parca.kaynakAralik.location,
+               gorunenKonum < son || (i == parcalar.count - 1 && gorunenKonum == son) {
+                return parca.gorselAralik.location
+                    + min(gorunenKonum - parca.kaynakAralik.location, parca.gorselAralik.length)
+            }
+        }
+        return parcalar.last.map { NSMaxRange($0.gorselAralik) }
+    }
+
+    /// Bul-değiştirin hücre hedefleri: görünen aralıklar kaynak modele uygulanır, tablo tek
+    /// adımda yeniden çizilir. Dönüş, ilk değişikliğin yeni görseldeki seçim konumu.
+    @discardableResult
+    static func hucreleriDegistir(editor: LinuxEditor, kimlik: String,
+                                   degisiklikler: [(satir: Int, sutun: Int, gorunenAralik: NSRange, yeni: String)]) -> NSRange? {
+        guard let kayit = tumKayitlar(editor: editor).first(where: { $0.kimlik == kimlik }) else { return nil }
+        let tutarli = editor.belgeyiOku { belge in
+            kayit.aralik.location >= 0 && NSMaxRange(kayit.aralik) <= belge.length
+                && (belge.string as NSString).substring(with: kayit.aralik) == kayit.model.gorsel().metin
+        }
+        guard tutarli else { return nil }
+        var hucrelereGore: [Int: [(gorunenAralik: NSRange, yeni: String)]] = [:]
+        for degisiklik in degisiklikler {
+            hucrelereGore[degisiklik.satir * kayit.model.sutunSayisi + degisiklik.sutun, default: []]
+                .append((degisiklik.gorunenAralik, degisiklik.yeni))
+        }
+        var model = kayit.model
+        for (flat, liste) in hucrelereGore {
+            let satir = flat / kayit.model.sutunSayisi, sutun = flat % kayit.model.sutunSayisi
+            guard var metin = kayit.model.hucre(satir: satir, sutun: sutun) else { return nil }
+            for degisiklik in liste.sorted(by: { $0.gorunenAralik.location > $1.gorunenAralik.location }) {
+                guard let bas = kayit.model.gorunenKonumdanHucreKonumuna(satir: satir, sutun: sutun,
+                                                                          konum: degisiklik.gorunenAralik.location),
+                      let son = kayit.model.gorunenKonumdanHucreKonumuna(satir: satir, sutun: sutun,
+                                                                          konum: NSMaxRange(degisiklik.gorunenAralik)),
+                      bas <= son, son <= (metin as NSString).length else { return nil }
+                metin = (metin as NSString).replacingCharacters(
+                    in: NSRange(location: bas, length: son - bas), with: degisiklik.yeni)
+            }
+            guard model.hucreyiGuncelle(satir: satir, sutun: sutun, metin: metin) else { return nil }
+        }
+        guard model.markdown() != kayit.model.markdown(),
+              let ilk = degisiklikler.min(by: { $0.gorunenAralik.location < $1.gorunenAralik.location }) else { return nil }
+        model = guncelSinirli(model, editor: editor)
+        guard let gorunenSon = gorselKonumu(model: model, satir: ilk.satir, sutun: ilk.sutun,
+                                            gorunenKonum: ilk.gorunenAralik.location + (ilk.yeni as NSString).length)
+        else { return nil }
+        let secim = NSRange(location: kayit.aralik.location + gorunenSon, length: 0)
+        editor.aralikDegistir(kayit.aralik, ile: tabloModeliGorseliUret(model, kimlik: kimlik), secim: secim)
+        return secim
+    }
+
+    /// Ortak geçiş: `blokDuzenle`den geçen her programatik değişiklik burada tabloya işlenir.
+    /// Tam kapsanan tablo (silme, geri alma, hücre kaydı) olduğu gibi geçer (`nil`); kısmen
+    /// dokunulan tablo görselden kurtarma ya da mantıksal ekleme ile modele yazılır ve
+    /// aralık tabloyu kapsayacak genişletilip tek adımda uygulanır. İkisi de olmazsa işlem
+    /// iptal edilir; görsel/metinsel bozulma sessizce kayda girmez.
+    static func blokDuzenlemeyiUyarla(editor: LinuxEditor, kapsam: NSRange, eklenecek: NSAttributedString,
+                                      aralik: NSRange, yeni: NSAttributedString,
+                                      secim: NSRange) -> LinuxTabloBlokUyarlamasi? {
+        let tumKayitlar = tumKayitlar(editor: editor)
+        guard !tumKayitlar.isEmpty else { return nil }
+        let kapsamSonu = NSMaxRange(kapsam)
+        let dokunulan = tumKayitlar.filter {
+            NSIntersectionRange($0.aralik, kapsam).length > 0
+                && !(kapsam.location <= $0.aralik.location && kapsamSonu >= NSMaxRange($0.aralik))
+        }
+        guard !dokunulan.isEmpty else { return nil }
+        var birlesim = kapsam
+        for kayit in dokunulan { birlesim = NSUnionRange(birlesim, kayit.aralik) }
+        let eskiBirlesim: NSAttributedString = editor.belgeyiOku { $0.attributedSubstring(from: birlesim) }
+        guard eskiBirlesim.length == birlesim.length else { return nil }
+        let taban = NSMutableAttributedString(attributedString: eskiBirlesim)
+        let delta = eklenecek.length - kapsam.length
+        taban.replaceCharacters(in: NSRange(location: kapsam.location - birlesim.location, length: kapsam.length),
+                                with: eklenecek)
+        func tabana(_ p: Int) -> Int {
+            if p <= kapsam.location { return p - birlesim.location }
+            if p >= kapsamSonu { return p - birlesim.location + delta }
+            let yerel = p - kapsam.location
+            let bas = aralik.location - kapsam.location, son = bas + aralik.length
+            if yerel <= bas { return kapsam.location - birlesim.location + yerel }
+            if yerel >= son { return kapsam.location - birlesim.location + yerel - aralik.length + yeni.length }
+            return kapsam.location - birlesim.location + bas + yeni.length
+        }
+        func segBilgisi(kayit: LinuxTabloKaydi) -> (bas: Int, son: Int, degisenBas: Int, degisenSon: Int) {
+            let bas = tabana(kayit.aralik.location), son = tabana(NSMaxRange(kayit.aralik))
+            let dBas = min(max(aralik.location, kayit.aralik.location), NSMaxRange(kayit.aralik))
+            let dSon = min(max(NSMaxRange(aralik), kayit.aralik.location), NSMaxRange(kayit.aralik))
+            return (bas, son, dBas, dSon)
+        }
+        var kayitlar: [TabloUyarlamaKaydi] = []
+        for kayit in dokunulan {
+            let (segBas, segSon, dBas, dSon) = segBilgisi(kayit: kayit)
+            guard segBas >= 0, segSon >= segBas, segSon <= taban.length else { return .iptal }
+            let segAralik = NSRange(location: segBas, length: segSon - segBas)
+            let seg = taban.attributedSubstring(from: segAralik)
+            let eskiSeg: NSAttributedString = editor.belgeyiOku { $0.attributedSubstring(from: kayit.aralik) }
+            if seg.isEqual(to: eskiSeg) { continue }
+            // Eklenen parçanın tabandaki yeri: başlangıcı eski konumundan, uzunluğu yeni metinden.
+            let eklemeBasTaban = tabana(aralik.location)
+            let eklemeBaslangici = min(max(eklemeBasTaban - segBas, 0), segAralik.length)
+            let eklemeUzunlugu = max(0, min(eklemeBasTaban + yeni.length, segSon) - max(eklemeBasTaban, segBas))
+            let degisenUzunluk = dSon - dBas
+            if seg.string == eskiSeg.string {
+                let (model, harita) = bicimModeli(model: kayit.model, eski: eskiSeg, yeni: seg)
+                    ?? (kayit.model, [HucreBicimHaritasi]())
+                kayitlar.append(TabloUyarlamaKaydi(kimlik: kayit.kimlik, eskiModel: kayit.model,
+                                                    yeniModel: guncelSinirli(model, editor: editor),
+                                                    eskiSeg: eskiSeg, segTaban: segAralik, tur: .bicim(harita)))
+            } else if aralik.length == 0, aralik.location == kayit.aralik.location {
+                kayitlar.append(TabloUyarlamaKaydi(kimlik: kayit.kimlik, eskiModel: kayit.model,
+                                                    yeniModel: kayit.model, eskiSeg: eskiSeg,
+                                                    segTaban: segAralik,
+                                                    tur: .tabloOncesi(eklenenUzunluk: yeni.length)))
+            } else if let kurtarilan = tabloModeliniGorseldenKurtar(kayit.model, gorselMetni: seg.string) {
+                let bilgi = kayit.model.hucreKonumu(gorselKonumu: dBas - kayit.aralik.location)
+                kayitlar.append(TabloUyarlamaKaydi(
+                    kimlik: kayit.kimlik, eskiModel: kayit.model,
+                    yeniModel: guncelSinirli(kurtarilan, editor: editor), eskiSeg: eskiSeg,
+                    segTaban: segAralik,
+                    tur: .kurtarma(baslangic: bilgi.map { ($0.satir, $0.sutun, $0.gorunenKonumu) },
+                                   eklemeBaslangici: eklemeBaslangici, eklemeUzunlugu: eklemeUzunlugu,
+                                   degisenUzunluk: degisenUzunluk)))
+            } else if let ekleme = eklemeModeli(model: kayit.model, tabloAralik: kayit.aralik,
+                                                aralik: aralik, yeni: yeni) {
+                kayitlar.append(TabloUyarlamaKaydi(
+                    kimlik: kayit.kimlik, eskiModel: ekleme.eskiModel,
+                    yeniModel: guncelSinirli(ekleme.model, editor: editor), eskiSeg: eskiSeg,
+                    segTaban: segAralik,
+                    tur: .ekleme(baslangic: ekleme.baslangic, bitis: ekleme.bitis,
+                                  hucreBas: ekleme.hucreBas, hucreSon: ekleme.hucreSon,
+                                  eklemeBaslangici: eklemeBaslangici, eklemeUzunlugu: eklemeUzunlugu,
+                                  degisenUzunluk: degisenUzunluk)))
+            } else {
+                return .iptal
+            }
+        }
+        guard !kayitlar.isEmpty else { return nil }
+        let sonTaban = NSMutableAttributedString(attributedString: taban)
+        var deltalar: [Int: Int] = [:]
+        let siraliKayitlar = kayitlar.enumerated().sorted {
+            $0.element.segTaban.location > $1.element.segTaban.location
+        }
+        for (sira, kayit) in siraliKayitlar {
+            let yeniSeg: NSAttributedString
+            if case let .tabloOncesi(uzunluk) = kayit.tur {
+                let parca = NSMutableAttributedString(string: "")
+                let tabanSeg = taban.attributedSubstring(from: NSRange(location: kayit.segTaban.location, length: uzunluk))
+                parca.append(tabanSeg)
+                parca.append(NSAttributedString(string: "\n"))
+                parca.append(kayit.eskiSeg)
+                yeniSeg = parca
+            } else {
+                yeniSeg = tabloModeliGorseliUret(kayit.yeniModel, kimlik: kayit.kimlik)
+            }
+            deltalar[sira] = yeniSeg.length - kayit.segTaban.length
+            sonTaban.replaceCharacters(in: kayit.segTaban, with: yeniSeg)
+        }
+        // Seçim: önce ekleme üzerinden tabana, sonra tabloların yeniden çizimi üzerinden eşlenir.
+        func segIci(_ konum: Int, _ kayit: TabloUyarlamaKaydi, baslangicMi: Bool) -> Int {
+            let eski = kayit.eskiModel, yeniModel = kayit.yeniModel
+            func goruneCevir(_ gorunen: Int, _ satir: Int, _ sutun: Int) -> Int {
+                gorselKonumu(model: yeniModel, satir: satir, sutun: sutun, gorunenKonum: gorunen)
+                    ?? min(konum, (yeniModel.gorsel().metin as NSString).length)
+            }
+            switch kayit.tur {
+            case let .bicim(haritalar):
+                guard let bilgi = eski.hucreKonumu(gorselKonumu: konum) else { return konum }
+                guard let hucrePos = eski.gorunenKonumdanHucreKonumuna(satir: bilgi.satir, sutun: bilgi.sutun,
+                                                                       konum: bilgi.gorunenKonumu) else { return konum }
+                var yeniHucrePos = hucrePos
+                if let harita = haritalar.first(where: { $0.satir == bilgi.satir && $0.sutun == bilgi.sutun }) {
+                    yeniHucrePos = bicimKonumu(hucrePos, islemler: harita.islemler, baslangicMi: baslangicMi)
+                }
+                guard let gorunen = yeniModel.hucreKonumundanGorunenKonumuna(satir: bilgi.satir, sutun: bilgi.sutun,
+                                                                             konum: yeniHucrePos) else { return konum }
+                return goruneCevir(gorunen, bilgi.satir, bilgi.sutun)
+            case let .kurtarma(baslangic, eklemeBaslangici, eklemeUzunlugu, degisenUzunluk):
+                if konum < eklemeBaslangici {
+                    guard let bilgi = eski.hucreKonumu(gorselKonumu: konum) else { return konum }
+                    return goruneCevir(bilgi.gorunenKonumu, bilgi.satir, bilgi.sutun)
+                }
+                if konum > eklemeBaslangici + eklemeUzunlugu {
+                    let eskiOffset = konum - eklemeUzunlugu + degisenUzunluk
+                    guard let bilgi = eski.hucreKonumu(gorselKonumu: eskiOffset) else { return konum }
+                    return goruneCevir(bilgi.gorunenKonumu, bilgi.satir, bilgi.sutun)
+                }
+                if let baslangic {
+                    return goruneCevir(baslangic.gorunen + (konum - eklemeBaslangici),
+                                       baslangic.satir, baslangic.sutun)
+                }
+                return konum
+            case let .ekleme(baslangic, bitis, hucreBas, hucreSon, eklemeBaslangici, eklemeUzunlugu, degisenUzunluk):
+                if konum < eklemeBaslangici {
+                    guard let bilgi = eski.hucreKonumu(gorselKonumu: konum) else { return konum }
+                    return goruneCevir(bilgi.gorunenKonumu, bilgi.satir, bilgi.sutun)
+                }
+                if konum > eklemeBaslangici + eklemeUzunlugu {
+                    let eskiOffset = konum - eklemeUzunlugu + degisenUzunluk
+                    guard let bilgi = eski.hucreKonumu(gorselKonumu: eskiOffset) else { return konum }
+                    if bilgi.satir == bitis.satir && bilgi.sutun == bitis.sutun,
+                       let hucrePos = eski.gorunenKonumdanHucreKonumuna(satir: bilgi.satir, sutun: bilgi.sutun,
+                                                                        konum: bilgi.gorunenKonumu) {
+                        let yeniHucrePos = max(0, hucrePos - hucreSon)
+                        if let gorunen = yeniModel.hucreKonumundanGorunenKonumuna(satir: bilgi.satir, sutun: bilgi.sutun,
+                                                                                  konum: yeniHucrePos) {
+                            return goruneCevir(gorunen, bilgi.satir, bilgi.sutun)
+                        }
+                    }
+                    return goruneCevir(bilgi.gorunenKonumu, bilgi.satir, bilgi.sutun)
+                }
+                let yeniHucrePos = hucreBas + min(konum - eklemeBaslangici, eklemeUzunlugu)
+                if let gorunen = yeniModel.hucreKonumundanGorunenKonumuna(satir: baslangic.satir, sutun: baslangic.sutun,
+                                                                          konum: yeniHucrePos) {
+                    return goruneCevir(gorunen, baslangic.satir, baslangic.sutun)
+                }
+                return konum
+            case let .tabloOncesi(uzunluk):
+                return konum <= uzunluk ? konum : konum + 1
+            }
+        }
+        func secimiHaritala(_ konum: Int, baslangicMi: Bool) -> Int {
+            // Hedef seçim blokDuzenle sözleşmesinde ekleme sonrası belge konumlarındadır;
+            // taban da ekleme sonrası parçadır, eşleme yalnızca tablo çizimlerinden geçer.
+            if konum < birlesim.location { return konum }
+            if konum >= birlesim.location + taban.length {
+                return konum + (sonTaban.length - taban.length)
+            }
+            var sonuc = konum - birlesim.location
+            for (sira, kayit) in siraliKayitlar {
+                let seg = kayit.segTaban
+                if sonuc < seg.location { continue }
+                if sonuc >= NSMaxRange(seg) { sonuc += deltalar[sira] ?? 0; continue }
+                sonuc = seg.location + segIci(sonuc - seg.location, kayit, baslangicMi: baslangicMi)
+            }
+            return birlesim.location + sonuc
+        }
+        let basFinal = secimiHaritala(secim.location, baslangicMi: true)
+        let sonFinal = secimiHaritala(NSMaxRange(secim), baslangicMi: false)
+        let belgeUzunlugu = editor.belgeyiOku { $0.length } - birlesim.length + sonTaban.length
+        let sinirliBas = min(max(basFinal, 0), belgeUzunlugu)
+        let sonSecim = NSRange(location: sinirliBas,
+                               length: max(0, min(sonFinal, belgeUzunlugu) - sinirliBas))
+        return .gecir(kapsam: birlesim, yeni: sonTaban, secim: sonSecim)
+    }
+
+    private static func guncelSinirli(_ model: TabloModeli, editor: LinuxEditor) -> TabloModeli {
+        enCokKarakterSutunu(editor: editor).map { model.sinirlayarak($0) } ?? model
+    }
+
+    /// Hücreye eklenen metin düzleştirilir: görsel/bağlantı Markdown yazılışına döner,
+    /// öteki zengin biçim düz metin kalır (ana dalda görselden çözülen hâle en yakın).
+    private static func duzMetin(_ metin: NSAttributedString) -> String {
+        var goruntuVar = false, bagVar = false
+        metin.enumerateAttributes(in: NSRange(location: 0, length: metin.length)) { o, _, dur in
+            if o[kGorselAnahtari] != nil { goruntuVar = true }
+            if o[kBaglantiAnahtari] != nil { bagVar = true }
+            if goruntuVar && bagVar { dur.pointee = true }
+        }
+        if goruntuVar {
+            var sonuc = markdownMetniUret(metin)
+            while sonuc.hasPrefix("\n") || sonuc.hasPrefix("\r") { sonuc.removeFirst() }
+            while sonuc.hasSuffix("\n") || sonuc.hasSuffix("\r") { sonuc.removeLast() }
+            return sonuc
+        }
+        return bagVar ? markdownMetniUret(metin) : metin.string
+    }
+
+    private struct EklemeSonucu {
+        let eskiModel: TabloModeli
+        let model: TabloModeli
+        let baslangic: (satir: Int, sutun: Int)
+        let bitis: (satir: Int, sutun: Int)
+        let hucreBas: Int
+        let hucreSon: Int
+    }
+
+    /// Mantıksal ekleme: aralık uçları aynı hücrenin konumlarına eşlenir. Satır sonu `<br>` olur,
+    /// `|` ve `\` hücre yazımında kaçışlanır (`hucreyiGuncelle`).
+    private static func eklemeModeli(model: TabloModeli, tabloAralik: NSRange, aralik: NSRange,
+                                     yeni: NSAttributedString) -> EklemeSonucu? {
+        let eklenen = duzMetin(yeni)
+        guard let basBilgi = model.hucreKonumu(gorselKonumu: aralik.location - tabloAralik.location) else { return nil }
+        let sonBilgi = aralik.length == 0 ? basBilgi
+            : model.hucreKonumu(gorselKonumu: NSMaxRange(aralik) - tabloAralik.location)
+        guard let sonBilgi,
+              let basYer = model.gorunenKonumdanHucreKonumuna(satir: basBilgi.satir, sutun: basBilgi.sutun,
+                                                              konum: basBilgi.gorunenKonumu),
+              let sonYer = model.gorunenKonumdanHucreKonumuna(satir: sonBilgi.satir, sutun: sonBilgi.sutun,
+                                                              konum: sonBilgi.gorunenKonumu) else { return nil }
+        let basIndeks = basBilgi.satir * model.sutunSayisi + basBilgi.sutun
+        let sonIndeks = sonBilgi.satir * model.sutunSayisi + sonBilgi.sutun
+        // Hücreler arası seçim reddedilir: sarılmış tabloda iki uç arasında seçilmemiş satırlar da
+        // vardır, değiştirmek onları silerdi. Klavyeyle silme (`sil`) de aynı seçimi yok sayar.
+        guard basIndeks == sonIndeks else { return nil }
+        func hucre(_ r: Int, _ c: Int) -> String { model.hucre(satir: r, sutun: c) ?? "" }
+        var degisiklikler: [(satir: Int, sutun: Int, metin: String)] = []
+        let eskiMetin = hucre(basBilgi.satir, basBilgi.sutun)
+        guard basYer <= sonYer, sonYer <= (eskiMetin as NSString).length else { return nil }
+        degisiklikler.append((basBilgi.satir, basBilgi.sutun,
+                              (eskiMetin as NSString).replacingCharacters(
+                                  in: NSRange(location: basYer, length: sonYer - basYer), with: eklenen)))
+        var sonuc = model
+        for degisiklik in degisiklikler {
+            guard sonuc.hucreyiGuncelle(satir: degisiklik.satir, sutun: degisiklik.sutun,
+                                         metin: degisiklik.metin) else { return nil }
+        }
+        return EklemeSonucu(eskiModel: model, model: sonuc,
+                            baslangic: (basBilgi.satir, basBilgi.sutun),
+                            bitis: (sonBilgi.satir, sonBilgi.sutun),
+                            hucreBas: basYer, hucreSon: sonYer)
+    }
+
+    private static func bicimKonumu(_ konum: Int, islemler: [BicimIslemi], baslangicMi: Bool) -> Int {
+        var sonuc = konum, prefix = 0
+        for islem in islemler.sorted(by: { $0.hucreKonumu < $1.hucreKonumu }) {
+            if islem.delta > 0 {
+                let etkili = baslangicMi ? islem.hucreKonumu <= konum : islem.hucreKonumu < konum
+                if etkili { sonuc += islem.delta }
+            } else {
+                let son = islem.hucreKonumu - islem.delta
+                if konum >= son { sonuc += islem.delta }
+                else if konum > islem.hucreKonumu { sonuc = islem.hucreKonumu + prefix }
+            }
+            prefix += islem.delta
+        }
+        return max(0, sonuc)
+    }
+
+    /// Yalnızca öznitelik farkı: hücre kaynak metnine Markdown işareti olarak işlenir —
+    /// kalın/italik/çizili/vurgu/kod `**`/`*`/`~~`/`==`/`` ` ``, bağlantı `[metin](url)`.
+    /// İşaret zaten kaynakta varsa kaldırma gibi davranılır (görsel öznitelik kaynağı yansıtmaz).
+    private static func bicimModeli(model: TabloModeli, eski: NSAttributedString, yeni: NSAttributedString)
+        -> (model: TabloModeli, haritalar: [HucreBicimHaritasi])? {
+        guard eski.string == yeni.string, eski.length > 0 else { return nil }
+        typealias Oz = [NSAttributedString.Key: Any]
+        func etkin(_ o: Oz, _ anahtar: NSAttributedString.Key) -> Bool {
+            if anahtar == kKalinAnahtari { return (o[anahtar] as? Bool) == true || o[kBaslikSeviyesiAnahtari] != nil }
+            if anahtar == kBaglantiAnahtari { return o[anahtar] != nil }
+            return (o[anahtar] as? Bool) == true
+        }
+        let anahtarlar: [NSAttributedString.Key] = [kKalinAnahtari, kItalikAnahtari, kUstuCiziliAnahtari,
+                                                    kVurguAnahtari, kSatirIciKodAnahtari, kBaglantiAnahtari]
+        var sinirlar: Set<Int> = [0, eski.length]
+        for metin in [eski, yeni] {
+            metin.enumerateAttributes(in: NSRange(location: 0, length: metin.length)) { _, alt, _ in
+                sinirlar.insert(alt.location); sinirlar.insert(NSMaxRange(alt))
+            }
+        }
+        struct Fark { let anahtar: NSAttributedString.Key; let aralik: NSRange; let aktif: Bool; let deger: Any? }
+        var farklar: [Fark] = []
+        let noktalar = sinirlar.sorted()
+        for i in 0..<max(0, noktalar.count - 1) {
+            let aralik = NSRange(location: noktalar[i], length: noktalar[i + 1] - noktalar[i])
+            guard aralik.length > 0 else { continue }
+            let oe = eski.attributes(at: aralik.location, effectiveRange: nil)
+            let oy = yeni.attributes(at: aralik.location, effectiveRange: nil)
+            for anahtar in anahtarlar where etkin(oe, anahtar) != etkin(oy, anahtar) {
+                farklar.append(Fark(anahtar: anahtar, aralik: aralik, aktif: etkin(oy, anahtar), deger: oy[anahtar]))
+            }
+        }
+        guard !farklar.isEmpty else { return nil }
+        // Bitişik fark parçaları (parça arası çerçeve/dolgu dahil) tek aralığa birleşir;
+        // ayrı işlenirse aynı hücreye çakışan işaretler birbirini geri alır.
+        var farklarBirlesik: [Fark] = []
+        for fark in farklar.sorted(by: { ($0.anahtar.rawValue, $0.aralik.location) < ($1.anahtar.rawValue, $1.aralik.location) }) {
+            if let son = farklarBirlesik.last, son.anahtar == fark.anahtar, son.aktif == fark.aktif,
+               NSMaxRange(son.aralik) == fark.aralik.location {
+                farklarBirlesik[farklarBirlesik.count - 1] = Fark(
+                    anahtar: son.anahtar,
+                    aralik: NSRange(location: son.aralik.location,
+                                     length: NSMaxRange(fark.aralik) - son.aralik.location),
+                    aktif: son.aktif, deger: son.deger)
+            } else {
+                farklarBirlesik.append(fark)
+            }
+        }
+        farklar = farklarBirlesik
+        struct HucreIslemi { let bas: Int; let son: Int; let anahtar: NSAttributedString.Key; let aktif: Bool; let deger: Any? }
+        var hucreIslemleri: [Int: [HucreIslemi]] = [:]
+        for fark in farklar {
+            guard let basBilgi = model.hucreKonumu(gorselKonumu: fark.aralik.location),
+                  let sonBilgi = model.hucreKonumu(gorselKonumu: NSMaxRange(fark.aralik)) else { continue }
+            let basIndeks = basBilgi.satir * model.sutunSayisi + basBilgi.sutun
+            let sonIndeks = sonBilgi.satir * model.sutunSayisi + sonBilgi.sutun
+            guard basIndeks <= sonIndeks else { continue }
+            for indeks in basIndeks...sonIndeks {
+                let r = indeks / model.sutunSayisi, c = indeks % model.sutunSayisi
+                guard let gorunen = model.gorunenMetin(satir: r, sutun: c) else { continue }
+                let basGorunen = indeks == basIndeks ? basBilgi.gorunenKonumu : 0
+                let sonGorunen = indeks == sonIndeks ? sonBilgi.gorunenKonumu : (gorunen as NSString).length
+                guard let bas = model.gorunenKonumdanHucreKonumuna(satir: r, sutun: c, konum: basGorunen),
+                      let son = model.gorunenKonumdanHucreKonumuna(satir: r, sutun: c, konum: sonGorunen),
+                      bas <= son else { continue }
+                hucreIslemleri[indeks, default: []].append(
+                    HucreIslemi(bas: bas, son: son, anahtar: fark.anahtar, aktif: fark.aktif, deger: fark.deger))
+            }
+        }
+        guard !hucreIslemleri.isEmpty else { return nil }
+        func isaretBilgisi(_ anahtar: NSAttributedString.Key) -> String? {
+            switch anahtar {
+            case kKalinAnahtari: return "**"
+            case kItalikAnahtari: return "*"
+            case kUstuCiziliAnahtari: return "~~"
+            case kVurguAnahtari: return "=="
+            case kSatirIciKodAnahtari: return "`"
+            default: return nil
+            }
+        }
+        var sonuc = model
+        var haritalar: [HucreBicimHaritasi] = []
+        for (indeks, islemler) in hucreIslemleri {
+            let r = indeks / model.sutunSayisi, c = indeks % model.sutunSayisi
+            guard let orijinal = model.hucre(satir: r, sutun: c) else { continue }
+            var metin = orijinal
+            var kaydedilen: [BicimIslemi] = []
+            for islem in islemler.sorted(by: { $0.bas > $1.bas }) {
+                let ns = metin as NSString
+                let b = min(max(islem.bas, 0), ns.length), e = min(max(islem.son, b), ns.length)
+                guard e > b else { continue }
+                if let isaret = isaretBilgisi(islem.anahtar) {
+                    let m = (isaret as NSString).length
+                    let sarili = b >= m && e + m <= ns.length
+                        && ns.substring(with: NSRange(location: b - m, length: m)) == isaret
+                        && ns.substring(with: NSRange(location: e, length: m)) == isaret
+                    // Seçim işaretleri de kapsıyorsa iç işaretler kaldırılır (var olan biçim kapanır).
+                    let icindeSarili = e - b > 2 * m
+                        && ns.substring(with: NSRange(location: b, length: m)) == isaret
+                        && ns.substring(with: NSRange(location: e - m, length: m)) == isaret
+                    if islem.aktif && icindeSarili {
+                        metin = ns.replacingCharacters(in: NSRange(location: e - m, length: m), with: "")
+                        metin = (metin as NSString).replacingCharacters(in: NSRange(location: b, length: m), with: "")
+                        kaydedilen.append(BicimIslemi(hucreKonumu: b, delta: -m))
+                        kaydedilen.append(BicimIslemi(hucreKonumu: e - m, delta: -m))
+                    } else if islem.aktif && !sarili {
+                        metin = ns.replacingCharacters(in: NSRange(location: e, length: 0), with: isaret)
+                        metin = (metin as NSString).replacingCharacters(in: NSRange(location: b, length: 0), with: isaret)
+                        kaydedilen.append(BicimIslemi(hucreKonumu: b, delta: m))
+                        kaydedilen.append(BicimIslemi(hucreKonumu: e, delta: m))
+                    } else if sarili {
+                        metin = ns.replacingCharacters(in: NSRange(location: e, length: m), with: "")
+                        metin = (metin as NSString).replacingCharacters(in: NSRange(location: b - m, length: m), with: "")
+                        kaydedilen.append(BicimIslemi(hucreKonumu: b - m, delta: -m))
+                        kaydedilen.append(BicimIslemi(hucreKonumu: e, delta: -m))
+                    }
+                } else if islem.anahtar == kBaglantiAnahtari {
+                    let url = (islem.deger as? URL)?.absoluteString ?? ""
+                    func bagSarili(_ ns: NSString, _ b: Int, _ e: Int) -> (bas: Int, son: Int)? {
+                        guard b >= 1, (ns.character(at: b - 1) == 91) else { return nil }
+                        let suffix = ns.substring(from: e) as NSString
+                        guard suffix.hasPrefix("](") else { return nil }
+                        let kapan = suffix.range(of: ")")
+                        guard kapan.location != NSNotFound else { return nil }
+                        return (b - 1, e + NSMaxRange(kapan))
+                    }
+                    if islem.aktif {
+                        let bosluklu = url.contains(")") || url.contains(" ") || url.isEmpty
+                        if !bosluklu, bagSarili(ns, b, e) == nil {
+                            let acilis = "](" + url + ")"
+                            metin = ns.replacingCharacters(in: NSRange(location: e, length: 0), with: acilis)
+                            metin = (metin as NSString).replacingCharacters(in: NSRange(location: b, length: 0), with: "[")
+                            kaydedilen.append(BicimIslemi(hucreKonumu: b, delta: 1))
+                            kaydedilen.append(BicimIslemi(hucreKonumu: e, delta: (acilis as NSString).length))
+                        }
+                    } else if let aralik = bagSarili(ns, b, e) {
+                        metin = ns.replacingCharacters(
+                            in: NSRange(location: e, length: aralik.son - e), with: "")
+                        metin = (metin as NSString).replacingCharacters(
+                            in: NSRange(location: aralik.bas, length: 1), with: "")
+                        kaydedilen.append(BicimIslemi(hucreKonumu: aralik.bas, delta: -1))
+                        kaydedilen.append(BicimIslemi(hucreKonumu: e, delta: -(aralik.son - e)))
+                    }
+                }
+            }
+            if metin != orijinal {
+                guard sonuc.hucreyiGuncelle(satir: r, sutun: c, metin: metin) else { return nil }
+                haritalar.append(HucreBicimHaritasi(satir: r, sutun: c, islemler: kaydedilen))
+            }
+        }
+        guard !haritalar.isEmpty else { return nil }
+        return (sonuc, haritalar)
+    }
+}
+
+
+
 private final class LinuxTabloYoneticisi {
     private weak var editor: LinuxEditor?
     private var giris: LinuxTabloHucreEditoru?
