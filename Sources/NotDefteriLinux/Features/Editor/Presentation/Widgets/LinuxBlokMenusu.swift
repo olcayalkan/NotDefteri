@@ -100,7 +100,7 @@ final class LinuxDuzenlemeAraclari {
     private var slashAraligi: NSRange?
     private var kapatilanSlash: Int?
     private var baglantiSecimi: NSRange?
-    private let urlGirisi = gtk_entry_new()!
+    let urlGirisi = gtk_entry_new()!
     private let urlHatasi = gtk_label_new("")!
     let bulCubugu = gtk_search_bar_new()!
     let bulGirisi = gtk_search_entry_new()!
@@ -636,7 +636,7 @@ final class LinuxDuzenlemeAraclari {
         GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(baglanti), "closed") { [weak self] in self?.baglantiSecimi = nil }
     }
 
-    private func baglantiAc() {
+    func baglantiAc() {
         guard let editor else { return }
         baglantiSecimi = LinuxMetinDonusumu.secim(editor.tampon)
         let belge = editor.belge, konum = baglantiSecimi!.location
@@ -648,7 +648,7 @@ final class LinuxDuzenlemeAraclari {
         gtk_widget_grab_focus(urlGirisi)
     }
 
-    private func baglantiUygula() {
+    func baglantiUygula() {
         guard let editor, let secim = baglantiSecimi, NSMaxRange(secim) <= editor.belge.length else { baglantiKapat(); return }
         let metin = giris(urlGirisi).trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URL(string: metin)
@@ -658,10 +658,31 @@ final class LinuxDuzenlemeAraclari {
         uygulaniyor = true
         gtk_text_buffer_begin_user_action(editor.tampon)
         LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+        if !metin.isEmpty {
+            // Web adresi uygulanan yer sayfa bağını bütün bırakmaz: seçimle kesişen (seçimsizse
+            // imlecin içindeki) bağın tamamından öznitelik kaldırılır; yoksa dışarıda kalan
+            // `[[` ve `fa]]` parçaları geçersiz sayfa bağı taşır, kaydedilince yeniden bağ olur.
+            // Bitişik aynı hedefli bağlar öznitelikte tek aralık olduğundan bağlar metinden tek tek bulunur.
+            var kirilan: NSRange? = secim.length > 0 ? secim : nil
+            let belge = editor.belge
+            for bag in sayfaBaglariniBul(belge.string) where belge.attribute(kSayfaBagiAnahtari, at: bag.aralik.location, effectiveRange: nil) != nil {
+                let aralik = bag.aralik
+                let dokunuyor = secim.length > 0
+                    ? NSIntersectionRange(aralik, secim).length > 0
+                    : aralik.location < secim.location && secim.location < NSMaxRange(aralik)
+                guard dokunuyor else { continue }
+                kirilan = kirilan.map { NSUnionRange($0, aralik) } ?? aralik
+            }
+            if let kirilan {
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, kirilan)
+                editor.satirIciBicimUygula(kSayfaBagiAnahtari, deger: nil)
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+            }
+        }
         if secim.length == 0, !metin.isEmpty {
             let o = editor.belgeyiOku { belge in
                 var o = belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:]
-                for anahtar in [kBlokIsaretiAnahtari, kGorselAnahtari, kBosKodSatiriAnahtari, kMarkdownKaynakAnahtari] { o.removeValue(forKey: anahtar) }
+                for anahtar in [kBlokIsaretiAnahtari, kGorselAnahtari, kBosKodSatiriAnahtari, kMarkdownKaynakAnahtari, kSayfaBagiAnahtari] { o.removeValue(forKey: anahtar) }
                 return o
             }
             editor.aralikDegistir(secim, ile: NSAttributedString(string: metin, attributes: o))

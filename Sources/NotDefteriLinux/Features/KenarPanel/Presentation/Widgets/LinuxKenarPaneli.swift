@@ -79,7 +79,7 @@ private func turMu(_ widget: Parca, _ tur: GType) -> Bool {
 }
 
 /// Pano yalnızca bu oturumda üretilen belirteci taşır; dışarıdan gelen metin sürüklemesi sayfa sayılmaz.
-private struct SuruklenenSayfa {
+struct SuruklenenSayfa {
     let klasor: URL
     let icerik: URL?
     let mevcutUst: URL
@@ -90,7 +90,7 @@ private enum Suruklenen {
 }
 
 /// `ust` nil ise kök; `konum` nil ise üstüne bırakma (sıranın sonuna).
-private struct BirakmaPlani {
+struct BirakmaPlani {
     let ust: AgacDugumu?
     let hedefKlasor: URL
     let liste: [AgacDugumu]
@@ -875,7 +875,7 @@ final class LinuxKenarPaneli {
     }
 
     /// Dosya işlemi ve yol doğrulaması çekirdekte yeniden yapılır; hata olursa kayıtlar değişmez.
-    private func tasi(_ kaynak: SuruklenenSayfa, _ plan: BirakmaPlani) {
+    func tasi(_ kaynak: SuruklenenSayfa, _ plan: BirakmaPlani) {
         let yeniKlasor: URL
         var yeniIcerik: URL?
         do {
@@ -901,10 +901,11 @@ final class LinuxKenarPaneli {
         // Eski klasörün kaydından çık; araya bırakıldıysa yeni klasörde konuma yerleş.
         let yeniAd = yeniKlasor.lastPathComponent
         siraAdiniDegistir(klasor: kaynak.mevcutUst, eski: kaynak.klasor.lastPathComponent, yeni: nil)
+        var siraYazildi = true
         if let konum = plan.konum {
             var adlar = plan.liste.map { $0.ad }
             adlar.insert(yeniAd, at: min(konum, adlar.count))
-            siraKaydet(klasor: plan.hedefKlasor, adlar: adlar, sabitler: plan.sabitler)
+            siraYazildi = siraKaydet(klasor: plan.hedefKlasor, adlar: adlar, sabitler: plan.sabitler)
         } else {
             siraAdiniDegistir(klasor: plan.hedefKlasor, eski: yeniAd, yeni: nil)
         }
@@ -912,6 +913,7 @@ final class LinuxKenarPaneli {
         if plan.ust != nil { acikKlasorYollari.insert(plan.hedefKlasor.path) }
         dalTasindi(eskiKlasor: kaynak.klasor, yeniKlasor: yeniKlasor, eskiIcerik: kaynak.icerik, yeniIcerik: yeniIcerik)
         yenile()
+        if !siraYazildi { hataGoster("Sıralanamadı", "Sıra kaydı yazılamadı.") }
     }
 
     // MARK: Sayfa işlemleri
