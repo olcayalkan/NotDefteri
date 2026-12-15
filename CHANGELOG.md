@@ -21,6 +21,9 @@ and this project adheres to
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
+- Linux: pasting an image no longer crashes or lands in the wrong place when the text changes while the clipboard is being read.
+- Linux: clipboard and dropped file lists no longer leak their list nodes.
+- Linux: the table dialog now shows which field is not a whole number instead of silently doing nothing.
 
 ### Added
 
