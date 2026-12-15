@@ -21,6 +21,9 @@ and this project adheres to
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
+- Linux: typing in a long code block or callout no longer re-tags the whole block on every key press; box edges also stay correct when a block is split or its last line is deleted.
+- Linux: pasting large HTML or Markdown no longer freezes the window during conversion; the paste is dropped with a bell if the note, selection or text changes meanwhile.
+- Linux: selecting a large version in page history no longer freezes the window; the preview loads in the background.
 
 ### Added
 
