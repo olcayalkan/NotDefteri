@@ -684,7 +684,7 @@ private final class PanoOkumasi {
 
 /// HTML'nin notta karşılığı olan etiketlerini okur; kaynak çalıştırılmaz, URL/görsel
 /// indirilmez. Bozuk kapanışlar en yakın açık etikette toparlanır.
-private final class LinuxPanoHTML {
+final class LinuxPanoHTML {
     private struct Cerceve { let ad: String; let onceki: Oznitelikler }
     private struct Liste { let ad: String; var numara: Int }
     private let sonuc = NSMutableAttributedString(string: "")
@@ -852,14 +852,6 @@ private final class LinuxPanoHTML {
     private func sadelestir() {
         // Çekirdeğe aynı metin verilir; böylece dönen anlamların UTF-16 aralıkları
         // başlık/liste/link aralıklarıyla birebir kalır (kaynak HTML boşlukları dahil).
-        let kurallar: [(String, String, Bool)] = [
-            ("\r\n", "\n", false), ("\r", "\n", false), ("\u{2028}", "\n", false), ("\u{2029}", "\n", false),
-            ("\u{00A0}", " ", false), ("\u{200B}", "", false), ("\u{FEFF}", "", false),
-            ("(?m)^[\\t ]*([\u{2022}\u{25E6}\u{25AA}\u{00B7}])[\\t ]+", "• ", true),
-            ("(?m)[ \\t]+$", "", true)
-        ]
-        for (desen, yeni, regex) in kurallar {
-            _ = sonuc.mutableString.replaceOccurrences(of: desen, with: yeni, options: regex ? .regularExpression : [], range: NSRange(location: 0, length: sonuc.length))
-        }
+        sadelestirmeleriUygula(sonuc)
     }
 }
