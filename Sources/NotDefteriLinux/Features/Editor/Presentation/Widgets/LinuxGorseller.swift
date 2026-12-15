@@ -99,6 +99,7 @@ private final class LinuxGorselYoneticisi {
     private var bekleyen: ZamanlayiciIptal?
     private var nesil = 0
     private var gecmisURL: URL?
+    private var gecmisYuklemesi: UInt = 0
     private var surum = 0
     /// Adımın kaydedildiği tabloların sarma sınırları (kimlik → sınır, `0` sınırsız).
     /// Sessiz yeniden sarma konumları kaydırdığı için adım, tablolar kayıt anındaki
@@ -176,9 +177,11 @@ private final class LinuxGorselYoneticisi {
         nesil += 1
         birlesen = nil
         bekleyen?(); bekleyen = nil
-        if gecmisURL != editor?.acikURL {
+        // Aynı not diskten yeniden yüklendiyse de eski adımların konumları geçersizdir.
+        if gecmisURL != editor?.acikURL || gecmisYuklemesi != editor?.yuklemeSayisi {
             geri.removeAll(); ileri.removeAll(); grup = nil
             gecmisURL = editor?.acikURL
+            gecmisYuklemesi = editor?.yuklemeSayisi ?? 0
         }
         hucreler.removeAll { gtk_text_child_anchor_get_deleted($0.anchor) != 0 }
         genisligiGuncelle()

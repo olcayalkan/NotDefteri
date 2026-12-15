@@ -90,6 +90,7 @@ final class IcerikPenceresiTestleri: XCTestCase {
 
     private var kok: URL!
     private var oncekiKok: String?
+    private var oncekiCakismaBildir: ((NotPenceresi, URL) -> Void)?
 
     override func setUp() {
         super.setUp()
@@ -98,10 +99,14 @@ final class IcerikPenceresiTestleri: XCTestCase {
         try? FileManager.default.createDirectory(at: kok, withIntermediateDirectories: true)
         oncekiKok = ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]
         setenv("NOTDEFTERI_KOK", kok.path, 1)
+        // Çakışma modalı açılmasın; bildirim sayan test kapanışı kendisi kurar.
+        oncekiCakismaBildir = NotPenceresi.cakismayiBildir
+        NotPenceresi.cakismayiBildir = { _, _ in }
     }
 
     override func tearDown() {
         for pencere in NotPenceresi.icerikPencereleri { pencere.close() }
+        if let oncekiCakismaBildir { NotPenceresi.cakismayiBildir = oncekiCakismaBildir }
         if let oncekiKok { setenv("NOTDEFTERI_KOK", oncekiKok, 1) } else { unsetenv("NOTDEFTERI_KOK") }
         try? FileManager.default.removeItem(at: kok)
         super.tearDown()
@@ -209,5 +214,27 @@ final class IcerikPenceresiTestleri: XCTestCase {
         XCTAssertFalse(pencere.kaydetURLe(url))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         pencere.kaydedici.temizIsaretle()
+    }
+
+    /// Kaydedilmemiş değişiklik + dış değişiklik: dosyada bizimki, geçmişte dış sürüm, bildirim bir kez.
+    func testKaydedilmemisVeDisDegisiklikIkisiDeKorunur() throws {
+        let url = try sayfaYaz("Sayfa", "ilk\n")
+        let pencere = NotPenceresi.icerikPenceresiAc(url, yanindaki: nil)
+        var bildirimler: [URL] = []
+        NotPenceresi.cakismayiBildir = { _, bildirenURL in bildirimler.append(bildirenURL) }
+
+        sonunaYaz(pencere, "bizimki")
+        XCTAssertTrue(pencere.kaydedici.duzenlendiMi)
+        try "disaridan\n".write(to: url, atomically: true, encoding: .utf8)
+
+        XCTAssertTrue(pencere.kaydetURLe(url))
+        XCTAssertTrue(diskten(url).contains("bizimki"), "bizim sürüm diskte olmalı")
+        XCTAssertFalse(diskten(url).contains("disaridan"), "dış sürüm ezilip diskte kalmamalı")
+        XCTAssertEqual(bildirimler, [url], "bildirim bir kez gösterilmeli")
+
+        let gecmisDizini = SayfaGecmisi.klasor(url)
+        let gecmisMetinleri = ((try? FileManager.default.contentsOfDirectory(atPath: gecmisDizini.path)) ?? [])
+            .compactMap { try? String(contentsOf: gecmisDizini.appendingPathComponent($0), encoding: .utf8) }
+        XCTAssertTrue(gecmisMetinleri.contains("disaridan\n"), "dış sürüm geçmişte olmalı: \(gecmisMetinleri)")
     }
 }

@@ -51,19 +51,23 @@ extension NotPenceresi {
     /// kaydetti, bağlar yeniden yazıldı) yeniden yükler. İmleç ve kaydırma yeri korunur.
     /// Kaydedilmemiş değişiklik varsa dokunmaz; o değişiklik diske gidecek olandır.
     func diskleEsitle() {
-        guard anaSayfa.isHidden, let url = mevcutDosyaURL, !kaydedici.duzenlendiMi else { return }
-        guard let disk = try? String(contentsOf: url, encoding: .utf8) else {
+        guard anaSayfa.isHidden, let url = mevcutDosyaURL else { return }
+        switch BagimlilikKonteyneri.paylasilan.disDegisikligiDenetle(.init(url: url, kaydedici: kaydedici)) {
+        case .yenidenYukle:
+            let secim = metinGorunumu.selectedRange()
+            let kaydirma = kaydirmaGorunumu.contentView.bounds.origin
+            let otomatikAd = otomatikAdlandirildiMi
+            notuAc(url, panelYenile: false, yenidenYukle: true)
+            otomatikAdlandirildiMi = otomatikAd
+            let uzunluk = (metinGorunumu.string as NSString).length
+            metinGorunumu.setSelectedRange(NSRange(location: min(secim.location, uzunluk), length: 0))
+            metinGorunumu.scroll(kaydirma)
+        case .dosyaYok:
             // Sayfa başka pencerede silindi: içerik penceresi kapanır (yazdıkları zaten kaydedilmişti).
-            if icerikModu, !FileManager.default.fileExists(atPath: url.path) { close() }
-            return
+            if icerikModu { close() }
+        case .ayni, .kaydedilmemisVar, .okunamadi, .yedeklenemedi:
+            break
         }
-        guard disk != kaydedici.sonYazilanIcerik else { return }
-        let secim = metinGorunumu.selectedRange()
-        let kaydirma = kaydirmaGorunumu.contentView.bounds.origin
-        notuAc(url, panelYenile: false, yenidenYukle: true)
-        let uzunluk = (metinGorunumu.string as NSString).length
-        metinGorunumu.setSelectedRange(NSRange(location: min(secim.location, uzunluk), length: 0))
-        metinGorunumu.scroll(kaydirma)
     }
 
     @objc func baskaPencereKaydetti(_ bildirim: Notification) {

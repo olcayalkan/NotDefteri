@@ -34,6 +34,15 @@ final class NotPenceresi: NSWindow, NSTextViewDelegate {
     }
     /// Kayıt mantığı ve otomatik kayıt zamanlayıcısı burada.
     let kaydedici = NotKaydedici()
+    /// Çakışma bildirimi; varsayılanı modal uyarıdır, testte değiştirilebilir.
+    static var cakismayiBildir: (NotPenceresi, URL) -> Void = { _, url in
+        let uyari = NSAlert()
+        uyari.alertStyle = .warning
+        uyari.messageText = "Not dışarıdan da değişti"
+        uyari.informativeText = "\"\(sayfaAdi(url))\" başka bir yerde de değiştirilmiş. Sizin sürümünüz kaydedildi; dışarıdaki sürüm sayfa geçmişinde duruyor."
+        uyari.addButton(withTitle: "Tamam")
+        uyari.runModal()
+    }
     var kenarPanelGizli = gAyarlar.bool(forKey: "kenarPanelGizli")
     var kenarPanelGecisNesli: UInt = 0
     var kenarPanelGecisiSuruyor = false

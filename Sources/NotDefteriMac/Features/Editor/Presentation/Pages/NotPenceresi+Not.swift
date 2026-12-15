@@ -16,6 +16,7 @@ extension NotPenceresi {
                 kenarPaneli.sayfaBaglantilari.acildi(url)
                 makeFirstResponder(metinGorunumu)
             }
+            diskleEsitle()
             return
         }
         let adsizNotAcikti = mevcutDosyaURL == nil

@@ -29,6 +29,11 @@ package enum SayfaGecmisi {
 
     /// Başarı: yeni sürüm URL'si; nil: aynı içerik veya olağan kayıt eşiği nedeniyle mevcut sürüm korundu.
     /// Zorla kayıtta nil yalnızca aynı içeriğin zaten saklandığını belirtir. Sonuç UI kuyruğuna teslim edilir.
+    /// Eşzamanlı zorla kayıt: dış sürüm üzerine yazılmadan önce geçmişe girmelidir.
+    package static func hemenKaydet(metin: String, icerikURL: URL, kok: URL = notlarKlasoru()) throws {
+        try kuyruk.sync { _ = try surumuKaydet(metin: metin, icerikURL: icerikURL, zorla: true, kok: kok) }
+    }
+
     package static func kaydet(metin: String, icerikURL: URL, zorla: Bool = false,
                                kok: URL = notlarKlasoru(),
                                tamamlandi: ((Result<URL?, Error>) -> Void)? = nil) {
@@ -48,7 +53,7 @@ package enum SayfaGecmisi {
         let mevcut = try surumleriOku(dizin, bicim: b)
         // Son sürüm okunamıyorsa karşılaştırma atlanır; aksi hâlde geçmiş sonsuza dek donar.
         if let son = mevcut.first, let eski = try? surumMetniniOku(son, kok: kok) {
-            if eski == metin { return nil }
+            if eski.utf8.elementsEqual(metin.utf8) { return nil }
             if !zorla, Date().timeIntervalSince(son.tarih) < enAzAralik,
                degisimOrani(eski, metin) <= esikOran { return nil }
         }

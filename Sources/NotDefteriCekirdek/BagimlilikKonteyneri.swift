@@ -13,4 +13,5 @@ package final class BagimlilikKonteyneri {
 
     package var sayfayiAc: SayfayiAc { SayfayiAc(depo: sayfaDeposu) }
     package var sayfayiKaydet: SayfayiKaydet { SayfayiKaydet() }
+    package var disDegisikligiDenetle: DisDegisikligiDenetle { DisDegisikligiDenetle() }
 }

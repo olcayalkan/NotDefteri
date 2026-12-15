@@ -68,6 +68,13 @@ extension NotPenceresi {
     }
 
     func acikNotunBaglariniYenidenYaz(_ hedefler: [String: String]) {
+        if let url = mevcutDosyaURL {
+            kaydedici.bagYaziminiBenimse(hedefler, url: url)
+            diskleEsitle()
+            // Ana sayfada eşitleme yapılmaz; gizli eski metin dış sürümü ezmesin, nota dönünce yenilenir.
+            if !kaydedici.duzenlendiMi, let son = kaydedici.sonYazilanIcerik,
+               case .degisti = DiskDurumu.bak(url, sonBilinen: son) { return }
+        }
         // Taşıma ve yeniden adlandırma, ana sayfada gizlenen editörü de günceller.
         let duzenlenebilirdi = metinGorunumu.isEditable
         metinGorunumu.isEditable = true

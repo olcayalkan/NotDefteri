@@ -9,6 +9,8 @@ final class LinuxPencere {
     // Bileşenler pencereyle yaşar; bileşenlerin pencereye geri bağı weak olmalıdır.
     var kenarPaneli: AnyObject?
     var editor: LinuxEditor?
+    /// Pencere etkinleşince çalışacak genel kancalar (diğer işler de buraya kaydolur).
+    var etkinlesti: [() -> Void] = []
 
     let anaSayfaYuvasi = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)!
     let sayfaUstYuvasi = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)!
@@ -51,6 +53,10 @@ final class LinuxPencere {
         menuEkle(["Görünüm", "Kenar paneli"], kisayol: "<Control>backslash") { [weak self] in self?.kenarPaneliniAcKapa() }
         GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(bolme), "notify::position") { [weak self] (_: gpointer?) in
             self?.panelGenisliginiKaydet()
+        }
+        GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(pencere), "notify::is-active") { [weak self] (_: gpointer?) in
+            guard let self, gtk_window_is_active(nd_window(self.pencere)) != 0 else { return }
+            Platform.anaIsParcaciginda { [weak self] in self?.etkinlesti.forEach { $0() } }
         }
     }
 
