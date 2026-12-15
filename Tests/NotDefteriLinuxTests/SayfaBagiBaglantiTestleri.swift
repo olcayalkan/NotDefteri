@@ -7,6 +7,8 @@ import NotDefteriCekirdek
 /// #62: Sayfa bağına web adresi uygulanınca iki bağ birlikte kalmamalı; bağın bir bölümü
 /// seçiliyse ya da imleç bağın içindeyse dışarıda kalan parçalar geçersiz sayfa bağı taşımamalı.
 /// Kaydedilip yeniden açılınca metin ve bağ öznitelikleri açıkken görünenle aynı olmalı.
+/// Tablonun başında, hemen sonunda ya da içinde seçimsiz web adresi uygulanınca eklenen
+/// metin tablo özniteliklerini taşımamalı; not kaydedilebilmeli ve tablo bozulmamalı.
 final class SayfaBagiBaglantiTestleri: XCTestCase {
     private func olaylariIsle() {
         for _ in 0..<3 {
@@ -89,6 +91,22 @@ final class SayfaBagiBaglantiTestleri: XCTestCase {
             if deger != nil { varMi = true }
         }
         return varMi
+    }
+
+    private func tabloAraligi(_ metin: NSAttributedString) -> NSRange? {
+        guard metin.length > 0 else { return nil }
+        var sonuc: NSRange?
+        metin.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: metin.length)) { _, alt, dur in
+            sonuc = alt; dur.pointee = true
+        }
+        return sonuc
+    }
+
+    private func tabloOzniteligiVarMi(_ metin: NSAttributedString, _ konum: Int) -> Bool {
+        guard konum >= 0, konum < metin.length else { return false }
+        return metin.attribute(kTabloGorselAnahtari, at: konum, effectiveRange: nil) != nil
+            || metin.attribute(kTabloModeliAnahtari, at: konum, effectiveRange: nil) != nil
+            || metin.attribute(kTabloSatiriAnahtari, at: konum, effectiveRange: nil) != nil
     }
 
     /// Kaydedilip yeniden açılınca görünenle aynı mı: Markdown'a çevirip geri okur.
@@ -290,5 +308,129 @@ final class SayfaBagiBaglantiTestleri: XCTestCase {
         XCTAssertEqual(sayfaBagi(yeniden, 0), "A")
         XCTAssertEqual(sayfaBagi(yeniden, 12), "B")
         XCTAssertEqual(baglanti(yeniden, 6)?.absoluteString, "https://example.com")
+    }
+
+    func testTabloBasindaSecimsizURLTabloyuBozmazVeTekGeriAlmaDonderir() throws {
+        let (editor, araclar, temizle) = try kurulum("| a | b |\n| --- | --- |\n| 1 | 2 |\n\nalt satir")
+        defer { temizle() }
+        let ilkBelge = editor.belge.string
+        let tablo = try XCTUnwrap(tabloAraligi(editor.belge))
+        XCTAssertEqual(tablo.location, 0, "Önkoşul: tablo belgenin ilk öğesi olmalı.")
+        XCTAssertTrue(tabloOzniteligiVarMi(editor.belge, 0), "Önkoşul: ilk karakter tabloya ait olmalı.")
+
+        LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: 0, length: 0))
+        olaylariIsle()
+        baglantiUygula(araclar, "https://example.com")
+
+        let urlUzunlugu = ("https://example.com" as NSString).length
+        let yeni = editor.belge
+        let ns = yeni.string as NSString
+        XCTAssertEqual(ns.substring(with: NSRange(location: 0, length: urlUzunlugu)), "https://example.com")
+        XCTAssertEqual(ns.substring(with: NSRange(location: urlUzunlugu, length: 1)), "\n",
+                       "URL tablonun üstünde ayrı satırda olmalı.")
+        XCTAssertEqual(ns.substring(with: NSRange(location: urlUzunlugu + 1, length: 1)), "┌",
+                       "URL'den sonra tablo gelmeli.")
+        XCTAssertEqual(baglanti(yeni, 0)?.absoluteString, "https://example.com")
+        XCTAssertEqual(baglanti(yeni, urlUzunlugu - 1)?.absoluteString, "https://example.com")
+        for konum in [0, urlUzunlugu - 1] {
+            XCTAssertFalse(tabloOzniteligiVarMi(yeni, konum), "URL metni tablo özniteliği taşımamalı.")
+        }
+
+        XCTAssertTrue(editor.simdiKaydet(), "Bağlantı uygulandıktan sonra not kaydedilebilmeli.")
+        let dosya = try String(contentsOf: XCTUnwrap(editor.acikURL), encoding: .utf8)
+        XCTAssertTrue(dosya.contains("https://example.com"), "Diskteki dosyada URL olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| a | b |"), "Diskteki dosyada tablo başlığı olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| 1 | 2 |"), "Diskteki dosyada tablo gövdesi olmalı: \(dosya)")
+
+        editor.geriAlIstendi(ileri: false)
+        olaylariIsle()
+        XCTAssertEqual(editor.belge.string, ilkBelge, "Tek geri alma ilk belgeye dönmeli.")
+    }
+
+    func testTabloSonundaSecimsizURLTabloModeliniBozmaz() throws {
+        let (editor, araclar, temizle) = try kurulum("| a | b |\n| --- | --- |\n| 1 | 2 |\n\nalt satir")
+        defer { temizle() }
+        let tablo = try XCTUnwrap(tabloAraligi(editor.belge))
+        let konum = NSMaxRange(tablo)
+        XCTAssertGreaterThan(konum, 0)
+        XCTAssertTrue(tabloOzniteligiVarMi(editor.belge, konum - 1), "Önkoşul: önceki karakter tabloya ait olmalı.")
+        let oncekiMarkdown = try XCTUnwrap(LinuxTablolar.kayitlar(editor: editor).first).model.markdown()
+
+        LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: konum, length: 0))
+        olaylariIsle()
+        baglantiUygula(araclar, "https://example.com")
+
+        XCTAssertTrue(editor.simdiKaydet(), "Bağlantı uygulandıktan sonra not kaydedilebilmeli.")
+        let dosya = try String(contentsOf: XCTUnwrap(editor.acikURL), encoding: .utf8)
+        XCTAssertTrue(dosya.contains("https://example.com"), "Diskteki dosyada URL olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| a | b |"), "Diskteki dosyada tablo başlığı olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| 1 | 2 |"), "Diskteki dosyada tablo gövdesi olmalı: \(dosya)")
+
+        let kayit = try XCTUnwrap(LinuxTablolar.kayitlar(editor: editor).first, "Tablo kaydı korunmalı.")
+        XCTAssertEqual(kayit.model.markdown(), oncekiMarkdown, "Tablo modeli bozulmamalı.")
+        XCTAssertEqual(kayit.model.hucre(satir: 0, sutun: 0), "a")
+        XCTAssertEqual(kayit.model.hucre(satir: 0, sutun: 1), "b")
+        XCTAssertEqual(kayit.model.hucre(satir: 1, sutun: 0), "1")
+        XCTAssertEqual(kayit.model.hucre(satir: 1, sutun: 1), "2")
+    }
+
+    func testTabloHucresindeSecimsizURLHucreyeYazilir() throws {
+        let (editor, araclar, temizle) = try kurulum("| a | b |\n| --- | --- |\n| 1 | 2 |\n\nalt satir")
+        defer { temizle() }
+        let ns = editor.belge.string as NSString
+        let hucreKonumu = ns.range(of: "1").location
+        XCTAssertNotEqual(hucreKonumu, NSNotFound, "Önkoşul: `1` hücresi görselde bulunmalı.")
+
+        // İmleç hücrenin içinde, `1`in hemen sonrasında; seçimsiz URL eklenir.
+        LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: hucreKonumu + 1, length: 0))
+        olaylariIsle()
+        baglantiUygula(araclar, "https://example.com")
+
+        XCTAssertTrue(editor.simdiKaydet(), "Bağlantı uygulandıktan sonra not kaydedilebilmeli.")
+        let dosya = try String(contentsOf: XCTUnwrap(editor.acikURL), encoding: .utf8)
+        XCTAssertTrue(dosya.contains("https://example.com"), "Diskteki dosyada URL olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| a | b |"), "Diskteki dosyada tablo başlığı değişmemeli: \(dosya)")
+
+        let kayit = try XCTUnwrap(LinuxTablolar.kayitlar(editor: editor).first, "Tablo kaydı korunmalı.")
+        XCTAssertEqual(kayit.model.hucre(satir: 0, sutun: 0), "a")
+        XCTAssertEqual(kayit.model.hucre(satir: 0, sutun: 1), "b")
+        XCTAssertEqual(kayit.model.hucre(satir: 1, sutun: 1), "2")
+        XCTAssertTrue(kayit.model.hucre(satir: 1, sutun: 0)?.hasPrefix("1") == true,
+                      "Hücre `1` ile başlamalı: \(kayit.model.hucre(satir: 1, sutun: 0) ?? "yok")")
+        XCTAssertTrue(kayit.model.hucre(satir: 1, sutun: 0)?.contains("https://example.com") == true,
+                      "URL ilgili hücrede olmalı: \(kayit.model.hucre(satir: 1, sutun: 0) ?? "yok")")
+    }
+
+    func testTabloSonSatirCercevesiSonundaSecimsizURLMetniVeSecimiDegistirmez() throws {
+        let (editor, araclar, temizle) = try kurulum("| a | b |\n| --- | --- |\n| 1 | 2 |\n\nalt satir")
+        defer { temizle() }
+        let ilkBelge = editor.belge
+        let nsIlk = ilkBelge.string as NSString
+        let cerceve = nsIlk.range(of: "┘")
+        XCTAssertNotEqual(cerceve.location, NSNotFound, "Önkoşul: tablonun son satırında `┘` olmalı: \(ilkBelge.string)")
+        // İmleç `┘` karakterinden hemen sonra, satır sonundan önce.
+        let konum = NSMaxRange(cerceve)
+        XCTAssertLessThan(konum, nsIlk.length, "Önkoşul: imleç satır sonundan önce olmalı.")
+        XCTAssertNotEqual(nsIlk.substring(with: NSRange(location: konum, length: 1)), "a",
+                          "Önkoşul: imleç tablonun altındaki metinde olmamalı.")
+
+        LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: konum, length: 0))
+        olaylariIsle()
+        XCTAssertEqual(LinuxMetinDonusumu.secim(editor.tampon), NSRange(location: konum, length: 0),
+                       "Önkoşul: imleç `┘` sonrasına konmalı.")
+        baglantiUygula(araclar, "https://example.com")
+
+        XCTAssertEqual(editor.belge.string, ilkBelge.string, "Ekleme reddedilmeli, metin değişmemeli.")
+        XCTAssertTrue(editor.belge.isEqual(to: ilkBelge), "Ekleme reddedilmeli, öznitelikler değişmemeli.")
+        XCTAssertNil(baglanti(editor.belge, konum), "İmlecin altındaki metne bağlantı uygulanmamalı.")
+        XCTAssertNil(baglanti(editor.belge, konum + 2), "`alt satir` metnine bağlantı uygulanmamalı.")
+        XCTAssertEqual(LinuxMetinDonusumu.secim(editor.tampon), NSRange(location: konum, length: 0),
+                       "Seçim boş ve aynı konumda kalmalı.")
+        XCTAssertTrue(editor.simdiKaydet(), "Bağlantı eklenemese de not kaydedilebilmeli.")
+        let dosya = try String(contentsOf: XCTUnwrap(editor.acikURL), encoding: .utf8)
+        XCTAssertTrue(dosya.contains("| a | b |"), "Diskteki dosyada tablo başlığı olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("| 1 | 2 |"), "Diskteki dosyada tablo gövdesi olmalı: \(dosya)")
+        XCTAssertTrue(dosya.contains("alt satir"), "Diskteki dosyada `alt satir` aynı olmalı: \(dosya)")
+        XCTAssertFalse(dosya.contains("https://example.com"), "Reddedilen URL dosyada olmamalı: \(dosya)")
     }
 }

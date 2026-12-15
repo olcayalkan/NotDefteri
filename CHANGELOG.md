@@ -25,6 +25,7 @@ and this project adheres to
 - Linux: text with a Unicode line separator (U+0085, U+2028, U+2029), or a `|` followed by a combining mark, pasted into a table cell is no longer silently lost; separators are saved as `<br>`.
 - Linux: applying a web address to a page link now replaces it cleanly, even when only part of the link was selected, and one undo brings it back.
 - Linux: moving a page in the sidebar now shows a "Sıralanamadı" warning if its order can't be saved.
+- Linux: adding a web address with Ctrl+K right before or after a table no longer prevents the note from being saved or loses the address.
 
 ### Added
 

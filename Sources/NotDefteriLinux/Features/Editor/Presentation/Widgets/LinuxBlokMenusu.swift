@@ -658,38 +658,72 @@ final class LinuxDuzenlemeAraclari {
         uygulaniyor = true
         gtk_text_buffer_begin_user_action(editor.tampon)
         LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+        // Web adresi uygulanan yer sayfa bağını bütün bırakmaz: seçimle kesişen (seçimsizse
+        // imlecin içindeki) bağın tamamı kırılan aralık sayılır; yoksa dışarıda kalan
+        // `[[` ve `fa]]` parçaları geçersiz sayfa bağı taşır, kaydedilince yeniden bağ olur.
+        // Bitişik aynı hedefli bağlar öznitelikte tek aralık olduğundan bağlar metinden tek tek bulunur.
+        // Kırılan aralığın özniteliği ekleme başarılıysa kaldırılır: ekleme tablo
+        // çerçevesinde reddedilirse sayfa bağı dokunulmadan kalır, boş geri alma adımı oluşmaz.
+        var kirilan: NSRange?
         if !metin.isEmpty {
-            // Web adresi uygulanan yer sayfa bağını bütün bırakmaz: seçimle kesişen (seçimsizse
-            // imlecin içindeki) bağın tamamından öznitelik kaldırılır; yoksa dışarıda kalan
-            // `[[` ve `fa]]` parçaları geçersiz sayfa bağı taşır, kaydedilince yeniden bağ olur.
-            // Bitişik aynı hedefli bağlar öznitelikte tek aralık olduğundan bağlar metinden tek tek bulunur.
-            var kirilan: NSRange? = secim.length > 0 ? secim : nil
+            var aralik: NSRange? = secim.length > 0 ? secim : nil
             let belge = editor.belge
             for bag in sayfaBaglariniBul(belge.string) where belge.attribute(kSayfaBagiAnahtari, at: bag.aralik.location, effectiveRange: nil) != nil {
-                let aralik = bag.aralik
+                let bagAraligi = bag.aralik
                 let dokunuyor = secim.length > 0
-                    ? NSIntersectionRange(aralik, secim).length > 0
-                    : aralik.location < secim.location && secim.location < NSMaxRange(aralik)
+                    ? NSIntersectionRange(bagAraligi, secim).length > 0
+                    : bagAraligi.location < secim.location && secim.location < NSMaxRange(bagAraligi)
                 guard dokunuyor else { continue }
-                kirilan = kirilan.map { NSUnionRange($0, aralik) } ?? aralik
+                aralik = aralik.map { NSUnionRange($0, bagAraligi) } ?? bagAraligi
             }
-            if let kirilan {
-                LinuxMetinDonusumu.secimiAyarla(editor.tampon, kirilan)
-                editor.satirIciBicimUygula(kSayfaBagiAnahtari, deger: nil)
-                LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
-            }
+            kirilan = aralik
         }
+        let urlUzunlugu = (metin as NSString).length
+        var bicimAraligi = secim
+        var bicimUygulanacak = true
         if secim.length == 0, !metin.isEmpty {
+            let oncekiMetin = editor.belge.string
             let o = editor.belgeyiOku { belge in
-                var o = belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:]
-                for anahtar in [kBlokIsaretiAnahtari, kGorselAnahtari, kBosKodSatiriAnahtari, kMarkdownKaynakAnahtari, kSayfaBagiAnahtari] { o.removeValue(forKey: anahtar) }
+                var o = LinuxEditor.yapisalYazimIsaretleriniTemizle(
+                    belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:])
+                for anahtar in [kGorselAnahtari, kMarkdownKaynakAnahtari, kSayfaBagiAnahtari] { o.removeValue(forKey: anahtar) }
                 return o
             }
             editor.aralikDegistir(secim, ile: NSAttributedString(string: metin, attributes: o))
-            LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: secim.location, length: (metin as NSString).length))
+            guard editor.belge.string != oncekiMetin else {
+                // Ekleme reddedildi (örn. imleç tablo çerçevesinde): seçim eski yerinde
+                // kalsın, biçim uygulanmasın, popover hata iletisiyle açık kalsın.
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+                gtk_text_buffer_end_user_action(editor.tampon)
+                uygulaniyor = false
+                gtk_label_set_text(nd_label(urlHatasi), "Buraya bağlantı eklenemez.")
+                return
+            }
+            bicimAraligi = NSRange(location: secim.location, length: urlUzunlugu)
+            // Metin hücrede sarıp kaymış olabilir: tam olarak URL yerinde değilse
+            // metin kalsın ama yanlış yere bağlantı uygulanmasın.
+            let guncel = editor.belge.string as NSString
+            bicimUygulanacak = secim.location + urlUzunlugu <= guncel.length
+                && guncel.substring(with: bicimAraligi) == metin
+            if bicimUygulanacak {
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, bicimAraligi)
+            }
         }
-        editor.satirIciBicimUygula(kCiplakBagAnahtari, deger: nil)
-        editor.satirIciBicimUygula(kBaglantiAnahtari, deger: metin.isEmpty ? nil : url)
+        if bicimUygulanacak {
+            if let kirilan {
+                var uygulanacakKirilan = kirilan
+                if secim.length == 0, !metin.isEmpty,
+                   kirilan.location < secim.location, secim.location < NSMaxRange(kirilan) {
+                    // Eklenen metin kırılan bağın içindedir; aralık eklenen uzunluk kadar genişler.
+                    uygulanacakKirilan.length += urlUzunlugu
+                }
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, uygulanacakKirilan)
+                editor.satirIciBicimUygula(kSayfaBagiAnahtari, deger: nil)
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, bicimAraligi)
+            }
+            editor.satirIciBicimUygula(kCiplakBagAnahtari, deger: nil)
+            editor.satirIciBicimUygula(kBaglantiAnahtari, deger: metin.isEmpty ? nil : url)
+        }
         gtk_text_buffer_end_user_action(editor.tampon)
         uygulaniyor = false
         baglantiKapat()
