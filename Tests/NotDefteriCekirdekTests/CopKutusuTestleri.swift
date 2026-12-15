@@ -144,6 +144,92 @@ final class CopKutusuTestleri: GeciciKokTestCase {
         XCTAssertTrue(fm.fileExists(atPath: gizli.path))
     }
 
+    /// 255 baytlık adlar da çöpe girebilmeli; zarf adı sayfa adını taşımadığından sınır aşılmaz.
+    func testUzunAdliSayfalarSilinirListelenirVeAyniAdlaGeriYuklenir() throws {
+        for ad in [String(repeating: "a", count: 255), String(repeating: "ş", count: 127)] {
+            try sayfaKur(ad, metin: "uzun\n")
+            let oge = try cop.sil(try dugum(ad))
+            XCTAssertFalse(varMi(ad), "özgün yer boşalmalı")
+
+            let liste = try cop.ogeler()
+            XCTAssertEqual(liste.ogeler.map(\.ad), [ad])
+            XCTAssertTrue(liste.hatalar.isEmpty, "\(liste.hatalar)")
+
+            let url = try cop.geriYukle(oge)
+            XCTAssertEqual(sayfaAdi(url), ad)
+            XCTAssertEqual(try oku(url), "uzun\n")
+        }
+    }
+
+    func testArkaArkayaSilinenAyniAdliSayfalarAyriZarflardaDurur() throws {
+        let ad = String(repeating: "a", count: 255)
+        try sayfaKur(ad, metin: "bir\n")
+        let bir = try cop.sil(try dugum(ad))
+        try sayfaKur(ad, metin: "iki\n")
+        let iki = try cop.sil(try dugum(ad))
+
+        XCTAssertNotEqual(bir.klasor, iki.klasor)
+        let sonuc = try cop.ogeler()
+        XCTAssertEqual(Set(sonuc.ogeler.map(\.klasor.lastPathComponent)),
+                       [bir.klasor.lastPathComponent, iki.klasor.lastPathComponent])
+        XCTAssertEqual(Set(try sonuc.ogeler.map { try oku(XCTUnwrap($0.icerikURL)) }), ["bir\n", "iki\n"])
+        XCTAssertTrue(sonuc.hatalar.isEmpty, "\(sonuc.hatalar)")
+    }
+
+    /// Özgün yer doluyken eklenen " (2)" taban adı Character sınırından kısaltır.
+    func testYeriDoluUzunAdliSayfaKisaltilmisAdlaGeriYuklenir() throws {
+        let durumlar = [
+            (ad: String(repeating: "a", count: 255), beklenen: String(repeating: "a", count: 251) + " (2)"),
+            (ad: String(repeating: "ş", count: 127), beklenen: String(repeating: "ş", count: 125) + " (2)"),
+            // Kesim yerinde kalan boşluk atılır; birleşik emoji (18 bayt) ortasından bölünmez.
+            (ad: String(repeating: "b", count: 250) + " cccc", beklenen: String(repeating: "b", count: 250) + " (2)"),
+            (ad: String(repeating: "👩‍👩‍👧", count: 14), beklenen: String(repeating: "👩‍👩‍👧", count: 13) + " (2)"),
+        ]
+        for durum in durumlar {
+            try sayfaKur(durum.ad, metin: "silinen\n")
+            let oge = try cop.sil(try dugum(durum.ad))
+            try sayfaKur(durum.ad, metin: "yeni\n")
+
+            let url = try cop.geriYukle(oge)
+            XCTAssertEqual(sayfaAdi(url), durum.beklenen)
+            XCTAssertLessThanOrEqual(sayfaAdi(url).utf8.count, 255)
+            XCTAssertEqual(try oku(url), "silinen\n")
+            XCTAssertEqual(try oku(kok.appendingPathComponent(durum.ad).appendingPathComponent(kIcerikDosyaAdi)), "yeni\n",
+                           "mevcut sayfa ezilmemeli")
+        }
+    }
+
+    /// Eski düzende ".md" uzantısı da 255 bayt sınırına dahildir.
+    func testYeriDoluUzunAdliEskiDuzNotKisaltilmisAdlaGeriYuklenir() throws {
+        let ad = String(repeating: "a", count: 252)
+        try duzNotKur(ad, metin: "silinen\n")
+        let oge = try cop.sil(try dugum(ad))
+        try duzNotKur(ad, metin: "yeni\n")
+
+        let url = try cop.geriYukle(oge)
+        XCTAssertEqual(url.lastPathComponent, String(repeating: "a", count: 248) + " (2).md")
+        XCTAssertLessThanOrEqual(url.lastPathComponent.utf8.count, 255)
+        XCTAssertEqual(try oku(url), "silinen\n")
+        XCTAssertEqual(try oku(kok.appendingPathComponent(ad + ".md")), "yeni\n", "mevcut not ezilmemeli")
+    }
+
+    /// Eski zarf biçimi (`<damga>-<ad>`) hâlâ listelenmeli ve geri yüklenmeli.
+    func testEskiBicimZarfListelenirVeGeriYuklenir() throws {
+        try sayfaKur("Not", metin: "eski zarf\n")
+        let oge = try cop.sil(try dugum("Not"))
+        let eskiZarf = kok.appendingPathComponent(".cop", isDirectory: true)
+            .appendingPathComponent("1234567890-Not", isDirectory: true)
+        try fm.moveItem(at: oge.klasor, to: eskiZarf)
+
+        let sonuc = try cop.ogeler()
+        XCTAssertEqual(sonuc.ogeler.map(\.ad), ["Not"])
+        XCTAssertTrue(sonuc.hatalar.isEmpty, "\(sonuc.hatalar)")
+
+        let url = try cop.geriYukle(try XCTUnwrap(sonuc.ogeler.first))
+        XCTAssertEqual(url.path, kok.appendingPathComponent("Not/index.md").path)
+        XCTAssertEqual(try oku(url), "eski zarf\n")
+    }
+
     private func bilgiyiYaz(_ klasor: URL, ozgunYol: String, tarih: Date) throws {
         let kodlayici = JSONEncoder()
         kodlayici.dateEncodingStrategy = .iso8601

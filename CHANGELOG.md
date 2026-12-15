@@ -21,6 +21,7 @@ and this project adheres to
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
+- Pages with very long names (242 bytes or more) can be moved to the trash again, and restoring one whose original place is taken shortens the name to fit the file name limit instead of failing.
 
 ### Added
 
