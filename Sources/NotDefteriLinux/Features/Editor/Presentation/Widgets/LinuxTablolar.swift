@@ -368,6 +368,10 @@ extension LinuxTablolar {
             let dSon = min(max(NSMaxRange(aralik), kayit.aralik.location), NSMaxRange(kayit.aralik))
             return (bas, son, dBas, dSon)
         }
+        // LF dışındaki ayraç görünen metinde dört birimlik `<br>` olur; kurtarma
+        // dalı imleci ham uzunluk kadar ilerletip yanlış yere düşürür. Önce ekleme denenir,
+        // tek hücreye sığmayan değişiklik yine kurtarmaya kalır.
+        let ayracVar = yeni.string.unicodeScalars.contains { $0 != "\n" && TabloModeli.satirAyraclari.contains($0) }
         var kayitlar: [TabloUyarlamaKaydi] = []
         for kayit in dokunulan {
             let (segBas, segSon, dBas, dSon) = segBilgisi(kayit: kayit)
@@ -392,7 +396,8 @@ extension LinuxTablolar {
                                                     yeniModel: kayit.model, eskiSeg: eskiSeg,
                                                     segTaban: segAralik,
                                                     tur: .tabloOncesi(eklenenUzunluk: yeni.length)))
-            } else if let kurtarilan = tabloModeliniGorseldenKurtar(kayit.model, gorselMetni: seg.string) {
+            } else if !ayracVar || eklemeModeli(model: kayit.model, tabloAralik: kayit.aralik, aralik: aralik, yeni: yeni) == nil,
+                      let kurtarilan = tabloModeliniGorseldenKurtar(kayit.model, gorselMetni: seg.string) {
                 let bilgi = kayit.model.hucreKonumu(gorselKonumu: dBas - kayit.aralik.location)
                 kayitlar.append(TabloUyarlamaKaydi(
                     kimlik: kayit.kimlik, eskiModel: kayit.model,

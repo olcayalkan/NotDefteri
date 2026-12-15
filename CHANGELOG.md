@@ -22,6 +22,7 @@ and this project adheres to
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
 - Pages with very long names (242 bytes or more) can be moved to the trash again, and restoring one whose original place is taken shortens the name to fit the file name limit instead of failing.
+- Linux: text with a Unicode line separator (U+0085, U+2028, U+2029), or a `|` followed by a combining mark, pasted into a table cell is no longer silently lost; separators are saved as `<br>`.
 
 ### Added
 
