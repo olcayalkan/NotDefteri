@@ -112,8 +112,13 @@ final class TabloModeliTestleri: XCTestCase {
                 XCTAssertEqual(tekrar.gorunenKonumdanHucreKonumuna(satir: 1, sutun: 0, konum: gorunenSon.length), son)
                 // Notun gerçek açılış yolu da tabloyu bölmeden aynı kaynağı verir.
                 let belge = markdowndenAttributedStringUret(model.markdown())
+                #if os(macOS)
+                // macOS tabloyu düz Markdown olarak açar; model özniteliği yoktur.
+                XCTAssertEqual(Array(markdownMetniUret(belge).unicodeScalars), Array(model.markdown().unicodeScalars))
+                #else
                 let acilan = try XCTUnwrap(TabloModeli(oznitelik: belge.attribute(kTabloModeliAnahtari, at: 0, effectiveRange: nil)))
                 XCTAssertEqual(Array(try XCTUnwrap(acilan.hucre(satir: 1, sutun: 0)).unicodeScalars), Array(metin.unicodeScalars))
+                #endif
             }
         }
     }
