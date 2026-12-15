@@ -26,6 +26,8 @@ and this project adheres to
 - Linux: applying a web address to a page link now replaces it cleanly, even when only part of the link was selected, and one undo brings it back.
 - Linux: moving a page in the sidebar now shows a "Sıralanamadı" warning if its order can't be saved.
 - Linux: adding a web address with Ctrl+K right before or after a table no longer prevents the note from being saved or loses the address.
+- Linux: deleting any part of a `<br>` in a table cell now removes the whole line break.
+- Linux: continuing to type in a table cell after the cell editor opens now keeps the cursor at the insertion point, including with emoji and combining characters.
 
 ### Added
 
