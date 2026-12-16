@@ -76,6 +76,19 @@ final class KutuBoslukTestleri: XCTestCase {
         XCTAssertEqual(ozet(e), yenidenAcilinca(e))
     }
 
+    /// Uyarının iç satırları kod bloğu gibi aralıksızdır; uyarıya özel 4 pt paragraf
+    /// boşluğu kutunun içinde düzensiz aralık bırakıyordu.
+    func testUyariIcSatirlariKodGibiBosluksuz() {
+        for renk in kUyariRenkTanimlari.map(\.ad) {
+            let e = editor("> [!💡 \(renk)] bir\n> iki\n> üç\n\nson\n")
+            XCTAssertEqual(stil(e, "iki")?.paragraphSpacingBefore, 0, renk)
+            XCTAssertEqual(stil(e, "iki")?.paragraphSpacing, 0, renk)
+        }
+        let kod = editor("```\nbir\niki\nüç\n```\n")
+        XCTAssertEqual(stil(kod, "iki")?.paragraphSpacingBefore, 0)
+        XCTAssertEqual(stil(kod, "iki")?.paragraphSpacing, 0)
+    }
+
     /// Kodun içindeki boş satır kutular arası boş satır gibi ezilmez; yapıştırılan çıktı olduğu gibi görünür.
     func testKodIcindekiBosSatirEzilmez() throws {
         let e = editor("```\nbir\n\niki\n```\n")

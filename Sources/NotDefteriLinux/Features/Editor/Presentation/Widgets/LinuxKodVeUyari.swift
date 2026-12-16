@@ -767,6 +767,9 @@ private final class KodVeUyariAraclari {
 
     private func kapat() {
         guard !kapandi else { return }
+        // Pencere kapanışında tampon çoktan yok edilmiştir; kirli işaretleri silmek
+        // ölü işarete dokunur (işaretler tamponla birlikte yok olur).
+        kirli.removeAll()
         sifirla()
         // Pencere "destroy" geldiğinde TextView çoktan yok edilmiştir; ondan çocuk çıkarmak
         // (gtk_text_view_remove) boş işaretçiye erişip kapanışta çöküyordu. Çocukları sahipleri

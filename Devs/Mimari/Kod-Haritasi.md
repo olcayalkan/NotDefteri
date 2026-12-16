@@ -155,17 +155,19 @@ Yalnızca tek dosyada kullanılanlar `private` kaldı.
 
 ## Tema, tablo ve Linux bütünleşmesi
 
-- `Cekirdek/Tablo.swift`, `TabloModeli.swift`: `/tablo` Markdown üretimi, dış tablodan Markdown, hücre ayrıştırma. `TabloModeli` yalnızca Linux hücre editöründe kalır.
+- `Cekirdek/Tablo.swift`, `TabloModeli.swift`: `/tablo` Markdown üretimi, dış tablodan Markdown, hücre ayrıştırma. `TabloModeli` yalnızca Linux hücre editöründe kalır. `tabloGorunumunuUret(..., enCokKarakterSutunu:)` sınırı verilirse en geniş sütundan daraltıp hücreleri sözcük/karakter sınırında birden çok görsel satıra sarar (sınırsız çıktı eskiyle birebir); `TabloModeli` sınırı kendi özniteliğinde taşır, `hucreParcalari`/`hucreKonumu` parça eşlemesi ve görünen metin ↔ `hucre()` konum çevirisi verir.
 - `Cekirdek/TabloHucreleri.swift`: macOS yerel tablosu. `tablolariHucrele` Markdown tablosunu hücre paragraflarına (`kTabloHucresiAnahtari`) böler, `markdownMetniUret` hücreleri yeniden Markdown tablosu yazar; `sekmeliMetniTabloyaCevir` sekmeli yapıştırma. `MacBelgeAdaptoru.tabloBlogu` hücreyi `NSTextTableBlock` ile çizer (blok hücre başına önbellekte: yeni blok her tuşta imleci kaydırırdı).
 - `Cekirdek/ArkaPlanYenileyici.swift`: nesil kontrolüyle arka planda ağaç yenileme.
 - `Cekirdek/KullanimKilavuzu.swift`: ortak kullanım kılavuzu içeriği.
 - `Pencere/NotPenceresi+IcerikModu.swift`: kenar panelde üç tıklanan sayfayı kenar paneli kapalı ayrı bir `NotPenceresi`nde (içerik modu) açar; ana editörün bütün özellikleri vardır. Pencereler arası eşitleme: kaydeden pencere `.notDefteriSayfaKaydedildi` yayar, aynı sayfayı gösteren pencere kaydedilmemiş değişikliği yoksa diskten yenilenir (`diskleEsitle`, odak gelince de çalışır); dal taşınınca içerik pencerelerinin yolu izlenir, silinen sayfa yeniden oluşturulmaz.
 - `Pencere/NotPenceresi+Komutlar.swift`: `/tablo` boyut penceresi `tabloBoyutUyarisi()` (ızgara aksesuarı kendi ölçüsüyle), `tabloBoyutu()` sınıra çekme.
 - `Uygulama/Menu.swift`: ana menü ve not/ana sayfa/kenar panel için ortak Görünüm bağlam alt menüsü; temalar ara adım olmadan Görünüm altında.
-- `Sources/NotDefteriLinux/LinuxTablolar.swift`: GTK hücre editörü, konumlandırma ve kayıt/geri alma.
+- `Sources/NotDefteriLinux/LinuxTablolar.swift`: GTK hücre editörü, konumlandırma ve kayıt/geri alma. Pango ile ölçülen karakter sınırıyla tabloları pencere genişliğine sessizce yeniden sarar (geri alma adımı eklemez, notu düzenlendi saymaz); kayıt/kopya her zaman modeldeki kaynak Markdown'dan gider, sarılan görsel geri ayrıştırılmaz.
 - `Sources/NotDefteriLinux/LinuxTamEkranKontrolleri.swift`: tam ekran kontrol görünürlüğü.
 - `Tests/NotDefteriMacTests/TanitimUyumuTestleri.swift`, `IcerikPenceresiTestleri.swift`: tanıtımla uyumlu bağ görünümü/işaret gizleme ve "Sayfalar" başlığı; üç tıklama içerik penceresi (düzenleme, kayıt, iki pencere eşitlemesi, taşıma/silme) ve gecikmeli ad düzenleme.
 - `Tests/NotDefteriMacTests/IsaretciVeKutuTestleri.swift`: kutuda yazı silmenin kutuyu koruması, yeni kutunun altındaki boş satır, yapılacak kutusu boyutu/satır yüksekliği, numara hizası, sekmeli iç liste.
 - `Tests/NotDefteriMacTests/GorunumBaglamMenusuTestleri.swift`, `TabloCizimTestleri.swift`: sağ tık tema, boyut penceresi ve kenar panel satır genişliği.
 - `Tests/NotDefteriLinuxTests/GrafikTestOrtami.swift`: tüm grafik testleri için tek GTK başlatma ve gerçek ekran denetimi.
-- `Tests/NotDefteriCekirdekTests/Tablo*`, `KodBloguEnterTestleri`, `TemaAyarlariTestleri`: tablo kaynağı, açık kod çıkışı ve tema ayarı geçişi.
+- `Tests/NotDefteriLinuxTests/TabloProgramatikTestleri.swift`: tabloya yapıştırma, bul-değiştir, silme ve biçimin hücre modeline işlenmesi; dosyada, geri almada ve genişlik değişiminde metnin korunması.
+- `Tests/NotDefteriLinuxTests/SecimKorumaTestleri.swift`: #24 — satır içi biçim değişiminde seçimin hiç boşalmaması (`notify::has-selection` sayımı) ve geri almanın başlangıca dönmesi.
+- `Tests/NotDefteriCekirdekTests/Tablo*`, `KodBloguEnterTestleri`, `TemaAyarlariTestleri`: tablo kaynağı, açık kod çıkışı ve tema ayarı geçişi. `TabloSarilanTestleri` (çekirdek + Linux): sarma sınırı, parça/konum eşlemesi, sessiz yeniden sarmanın geri alma ve kayıtla ilişkisi.
