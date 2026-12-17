@@ -126,10 +126,10 @@ package final class CopKutusu {
         if !varMi(cop) { try fm.createDirectory(at: cop, withIntermediateDirectories: false) }
         let tarih = Date()
         let damga = String(Int64(tarih.timeIntervalSince1970 * 1000))
-        var klasor = cop.appendingPathComponent("\(damga)-\(dugum.ad)")
+        var klasor = cop.appendingPathComponent(damga)
         var sayac = 2
         while varMi(klasor) {
-            klasor = cop.appendingPathComponent("\(damga)-\(dugum.ad)-\(sayac)")
+            klasor = cop.appendingPathComponent("\(damga)-\(sayac)")
             sayac += 1
         }
         try fm.createDirectory(at: klasor, withIntermediateDirectories: false)
@@ -148,6 +148,21 @@ package final class CopKutusu {
         return CopOgesi(klasor: klasor, bilgi: bilgi)
     }
 
+    /// Ek ve varsa uzantı dahil 255 baytı aşmamak için taban adı Character sınırından kısaltır.
+    private func kisaltilmisTaban(_ ad: String, ek: String, uzantiBayti: Int) -> String {
+        let sinir = 255 - ek.utf8.count - uzantiBayti
+        var taban = ""
+        var bayt = 0
+        for karakter in ad {
+            let uzunluk = String(karakter).utf8.count
+            if bayt + uzunluk > sinir { break }
+            taban.append(karakter)
+            bayt += uzunluk
+        }
+        while let son = taban.last, son.isWhitespace { taban.removeLast() }
+        return taban
+    }
+
     @discardableResult
     package func geriYukle(_ oge: CopOgesi) throws -> URL {
         kilit.lock(); defer { kilit.unlock() }
@@ -155,19 +170,25 @@ package final class CopKutusu {
         var hedef = kok.appendingPathComponent(oge.bilgi.ozgunYol)
         let ust = hedef.deletingLastPathComponent()
         let ustVar = (try? ust.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        let eskiDuzen = oge.bilgi.icerikDosyasi.map { $0 != kIcerikDosyaAdi } ?? false
+        let uzanti = oge.bilgi.icerikDosyasi.map { NSString(string: $0).pathExtension } ?? "md"
         if !ustVar || sayfaHedefiDoluMu(hedef) {
             let ad = sayfaAdiGecerliMi(oge.ad) ? oge.ad : "Yeni Sayfa"
             hedef = kok.appendingPathComponent(ad)
+            let uzantiBayti = eskiDuzen ? uzanti.utf8.count + 1 : 0
             var sayac = 2
             while sayfaHedefiDoluMu(hedef) {
-                hedef = kok.appendingPathComponent("\(ad) (\(sayac))")
+                let ek = " (\(sayac))"
+                let aday = ad.utf8.count + ek.utf8.count + uzantiBayti <= 255
+                    ? "\(ad)\(ek)"
+                    : "\(kisaltilmisTaban(ad, ek: ek, uzantiBayti: uzantiBayti))\(ek)"
+                hedef = kok.appendingPathComponent(aday)
                 sayac += 1
             }
         }
         try yoluDogrula(hedef)
         var yollar: [(URL, URL)] = []
-        let eskiDuzen = oge.bilgi.icerikDosyasi.map { $0 != kIcerikDosyaAdi } ?? false
-        let dosyaHedefi = hedef.appendingPathExtension(oge.bilgi.icerikDosyasi.map { NSString(string: $0).pathExtension } ?? "md")
+        let dosyaHedefi = hedef.appendingPathExtension(uzanti)
         if eskiDuzen, let dosya = oge.icerikURL, varMi(dosya) {
             yollar.append((dosya, dosyaHedefi))
         }

@@ -19,8 +19,22 @@ and this project adheres to
 - macOS: a part copied from inside a code block or callout pastes as plain text instead of a new shaded box; copied whole lines go to a new line. Pasting such a part is faster.
 - macOS: dragging an image edge stretches the image in that direction again; hold ⌥ Option to crop from that side.
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
+- Linux: pasting HTML with a bullet followed by a lone combining mark no longer crashes the app, and bold, italic, links and lists stay on the right text when extra spaces are cleaned up.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
+- Pages with very long names (242 bytes or more) can be moved to the trash again, and restoring one whose original place is taken shortens the name to fit the file name limit instead of failing.
+- Linux: text with a Unicode line separator (U+0085, U+2028, U+2029), or a `|` followed by a combining mark, pasted into a table cell is no longer silently lost; separators are saved as `<br>`.
+- Linux: applying a web address to a page link now replaces it cleanly, even when only part of the link was selected, and one undo brings it back.
+- Linux: moving a page in the sidebar now shows a "Sıralanamadı" warning if its order can't be saved.
+- Linux: adding a web address with Ctrl+K right before or after a table no longer prevents the note from being saved or loses the address.
+- Linux: deleting any part of a `<br>` in a table cell now removes the whole line break.
+- Linux: continuing to type in a table cell after the cell editor opens now keeps the cursor at the insertion point, including with emoji and combining characters.
+- Linux: pasting an image no longer crashes or lands in the wrong place when the text changes while the clipboard is being read.
+- Linux: clipboard and dropped file lists no longer leak their list nodes.
+- Linux: the table dialog now shows which field is not a whole number instead of silently doing nothing.
+- Linux: typing in a long code block or callout no longer re-tags the whole block on every key press; box edges also stay correct when a block is split or its last line is deleted.
+- Linux: pasting large HTML or Markdown no longer freezes the window during conversion; the paste is dropped with a bell if the note, selection or text changes meanwhile.
+- Linux: selecting a large version in page history no longer freezes the window; the preview loads in the background.
 - macOS and Linux: a note changed by another program while it is open is no longer overwritten silently. Without unsaved edits the note reloads from disk; with unsaved edits the outside version is first stored in the page history, then your version is saved and a notice is shown. If the outside version cannot be read or stored, nothing is overwritten and a save error is shown.
 
 ### Added

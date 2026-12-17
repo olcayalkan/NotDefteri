@@ -3,6 +3,10 @@ import Foundation
 /// Hücre düzenlemesi yalnızca ilgili kaynak aralığını değiştirir; hizalama, diğer
 /// hücrelerin Markdown yazılışı ve satır sonları aynen korunur. Satır sıfır başlıktır.
 package struct TabloModeli {
+    /// Hücreye yazılırken `<br>` olan satır ayraçları.
+    package static let satirAyraclari: Set<UnicodeScalar> = ["\n", "\u{000B}", "\u{000C}", "\r",
+                                                             "\u{0085}", "\u{2028}", "\u{2029}"]
+
     private var kaynak: String
     private var araliklar: [[NSRange]]
     /// Görselin sığdırılacağı en çok karakter sütunu. Model kendi sınırını taşır ki
@@ -56,20 +60,38 @@ package struct TabloModeli {
         return Self.coz((kaynak as NSString).substring(with: araliklar[satir][sutun]))
     }
 
-    /// Gerçek boru ve ters eğik çizgi kaçışlanır. Yapıştırılan CR/LF tek bir `<br>`
-    /// olur; hucre() bunu tekrar yeni satır olarak döndürür. Diğer satır içi Markdown
-    /// ham metin kalır. Mevcut `<br>` de editörde yeni satır olarak gösterilir.
+    /// Gerçek boru ve ters eğik çizgi kaçışlanır. Dönüşüm birleşik karakterlere
+    /// bakmadan skaler skaler tek geçişte yapılır: CRLF tek `<br>` olur,
+    /// LF/VT/FF/CR/U+0085/U+2028/U+2029 her biri bir `<br>` olur ve hucre() bunu
+    /// tekrar yeni satır olarak döndürür. Diğer satır içi Markdown ham metin kalır.
+    /// Mevcut `<br>` de editörde yeni satır olarak gösterilir.
     /// GFM hücre kenarındaki boşluk/tabı yok sayar; bunlar kaynak paddingine
     /// eklenmez. Yerel hücre editörü yazım sürerken sondaki boşluğu koruyabilir.
     package mutating func hucreyiGuncelle(satir: Int, sutun: Int, metin: String) -> Bool {
         guard let eski = hucre(satir: satir, sutun: sutun) else { return false }
         let temiz = metin.trimmingCharacters(in: .whitespaces)
         if eski == temiz { return true }
-        let yeni = temiz.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "|", with: "\\|")
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\n", with: "<br>")
+        let kaynakSkalerler = Array(temiz.unicodeScalars)
+        var yeniSkalerler: [UnicodeScalar] = []
+        yeniSkalerler.reserveCapacity(kaynakSkalerler.count)
+        var indis = 0
+        while indis < kaynakSkalerler.count {
+            let skaler = kaynakSkalerler[indis]
+            if skaler == "\r" {
+                yeniSkalerler.append(contentsOf: "<br>".unicodeScalars)
+                if indis + 1 < kaynakSkalerler.count, kaynakSkalerler[indis + 1] == "\n" { indis += 1 }
+            } else if Self.satirAyraclari.contains(skaler) {
+                yeniSkalerler.append(contentsOf: "<br>".unicodeScalars)
+            } else if skaler == "\\" {
+                yeniSkalerler.append("\\"); yeniSkalerler.append("\\")
+            } else if skaler == "|" {
+                yeniSkalerler.append("\\"); yeniSkalerler.append("|")
+            } else {
+                yeniSkalerler.append(skaler)
+            }
+            indis += 1
+        }
+        let yeni = String(String.UnicodeScalarView(yeniSkalerler))
         let duzenlenen = (kaynak as NSString).replacingCharacters(in: araliklar[satir][sutun], with: yeni)
         guard var model = Self(markdown: duzenlenen) else { return false }
         // Pencere boyutu değişmediyse düzenleme sonrası görsel aynı sınırla sarılmalı.
@@ -81,7 +103,7 @@ package struct TabloModeli {
     private var gorunenHucreler: [[String]] {
         araliklar.indices.map { satir in
             araliklar[satir].indices.map { sutun in
-                (hucre(satir: satir, sutun: sutun) ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\n", with: "<br>")
+                (hucre(satir: satir, sutun: sutun) ?? "").trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\n", with: "<br>", options: .literal)
             }
         }
     }
@@ -166,7 +188,7 @@ package struct TabloModeli {
         var bas = 0
         while bas < ns.length, UnicodeScalar(ns.character(at: bas)).map({ bosluk.contains($0) }) ?? false { bas += 1 }
         let kirpilmis = ns.substring(from: bas).trimmingCharacters(in: .whitespaces)
-        return (kirpilmis.replacingOccurrences(of: "\n", with: "<br>"), kirpilmis, bas)
+        return (kirpilmis.replacingOccurrences(of: "\n", with: "<br>", options: .literal), kirpilmis, bas)
     }
 
     /// Görünen metindeki UTF-16 konumunun `hucre()` metnindeki karşılığı.
@@ -198,14 +220,21 @@ package struct TabloModeli {
     }
 
     private static func coz(_ metin: String) -> String {
-        var sonuc = "", indis = metin.startIndex
-        while indis < metin.endIndex {
-            let karakter = metin[indis], sonraki = metin.index(after: indis)
-            if karakter == "\\", sonraki < metin.endIndex, metin[sonraki] == "\\" || metin[sonraki] == "|" {
-                sonuc.append(metin[sonraki]); indis = metin.index(after: sonraki)
-            } else { sonuc.append(karakter); indis = sonraki }
+        let kaynakSkalerler = Array(metin.unicodeScalars)
+        var sonucSkalerler: [UnicodeScalar] = []
+        sonucSkalerler.reserveCapacity(kaynakSkalerler.count)
+        var indis = 0
+        while indis < kaynakSkalerler.count {
+            let skaler = kaynakSkalerler[indis]
+            if skaler == "\\", indis + 1 < kaynakSkalerler.count,
+               kaynakSkalerler[indis + 1] == "\\" || kaynakSkalerler[indis + 1] == "|" {
+                sonucSkalerler.append(kaynakSkalerler[indis + 1]); indis += 2
+            } else {
+                sonucSkalerler.append(skaler); indis += 1
+            }
         }
-        return sonuc.replacingOccurrences(of: "<br>", with: "\n")
+        return String(String.UnicodeScalarView(sonucSkalerler))
+            .replacingOccurrences(of: "<br>", with: "\n", options: .literal)
     }
 
     private static func hucreAraliklari(_ satir: String) -> [NSRange]? {

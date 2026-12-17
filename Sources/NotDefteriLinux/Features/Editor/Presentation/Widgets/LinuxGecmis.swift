@@ -20,21 +20,47 @@ enum LinuxGecmis {
     }
 }
 
-private final class LinuxGecmisPenceresi {
+/// Seçim sayacı. Arka plan işi pencereyi değil yalnız bunu tutar; pencere (ve GTK nesneleri)
+/// böylece hep ana iş parçacığında bırakılır.
+private final class OnizlemeNesli {
+    private let kilit = NSLock()
+    private var deger: UInt = 0
+
+    @discardableResult
+    func artir() -> UInt {
+        kilit.lock()
+        defer { kilit.unlock() }
+        deger &+= 1
+        return deger
+    }
+
+    func guncelMi(_ nesil: UInt) -> Bool {
+        kilit.lock()
+        defer { kilit.unlock() }
+        return deger == nesil
+    }
+}
+
+final class LinuxGecmisPenceresi {
     private static weak var acik: LinuxGecmisPenceresi?
 
-    private weak var anaPencere: LinuxPencere?
-    private weak var editor: LinuxEditor?
-    private let url: URL
-    private let pencere = gtk_window_new()!
-    private let liste = gtk_list_box_new()!
-    private let tampon = gtk_text_buffer_new(nil)!
-    private let adaptor: LinuxBelgeAdaptoru
-    private let yukle = gtk_button_new_with_label("Bu sürümü geri yükle")!
+    weak var anaPencere: LinuxPencere?
+    weak var editor: LinuxEditor?
+    let url: URL
+    let pencere = gtk_window_new()!
+    let liste = gtk_list_box_new()!
+    let tampon = gtk_text_buffer_new(nil)!
+    let adaptor: LinuxBelgeAdaptoru
+    let yukle = gtk_button_new_with_label("Bu sürümü geri yükle")!
     private let bicim = DateFormatter()
-    private var surumler: [SayfaSurumu] = []
-    private var geriYuklemeBekliyor = false
-    private var kapatildi = false
+    var surumler: [SayfaSurumu] = []
+    var geriYuklemeBekliyor = false
+    var kapatildi = false
+    private var onizlemeHazir = false
+    private var onizlemeIptal: ZamanlayiciIptal?
+    private var bekleyenDilimler: [NSRange] = []
+    private let onizlemeNesli = OnizlemeNesli()
+    private static let onizlemeKuyrugu = DispatchQueue(label: "org.notdefteri.gecmis-onizleme")
 
     /// Açık sayfa önce kaydedilir (başarısızsa "Kaydetmeden Devam" sorulur); sonra pencere açılır.
     static func ac(pencere: LinuxPencere, editor: LinuxEditor) {
@@ -47,7 +73,7 @@ private final class LinuxGecmisPenceresi {
         }
     }
 
-    private init(anaPencere: LinuxPencere, editor: LinuxEditor, url: URL) {
+    init(anaPencere: LinuxPencere, editor: LinuxEditor, url: URL) {
         self.anaPencere = anaPencere
         self.editor = editor
         self.url = url
@@ -57,7 +83,7 @@ private final class LinuxGecmisPenceresi {
         bicim.locale = Locale(identifier: "tr_TR")
     }
 
-    private func goster() {
+    func goster() {
         guard let anaPencere else { return }
         // Ana pencereyle aynı kağıt teması (LinuxTema yalnızca .notdefteri altını boyar).
         gtk_widget_add_css_class(pencere, "notdefteri")
@@ -73,7 +99,7 @@ private final class LinuxGecmisPenceresi {
         g_object_set_data_full(GtkKoprusu.gtkIsaretci(nesne), "nd-gecmis", Unmanaged.passRetained(self).toOpaque(), { veri in
             if let veri { Unmanaged<LinuxGecmisPenceresi>.fromOpaque(veri).release() }
         })
-        GtkKoprusu.sinyalBagla(nesne, "destroy") { [weak self] in self?.kapatildi = true }
+        GtkKoprusu.sinyalBagla(nesne, "destroy") { [weak self] in self?.kapanisiIsaretle() }
         gtk_window_present(nd_window(pencere))
         SayfaGecmisi.listele(url) { [weak self] sonuc in self?.listeyiDoldur(sonuc) }
     }
@@ -129,12 +155,21 @@ private final class LinuxGecmisPenceresi {
         gtk_widget_add_controller(pencere, denetim)
     }
 
-    private func kapat() {
-        kapatildi = true
+    func kapat() {
+        kapanisiIsaretle()
         gtk_window_destroy(nd_window(pencere))
     }
 
-    private func listeyiDoldur(_ sonuc: [SayfaSurumu]) {
+    /// Zamanlayıcıyı iptal eder ve sıradaki önizleme işlerini geçersiz kılar.
+    private func kapanisiIsaretle() {
+        kapatildi = true
+        onizlemeIptal?()
+        onizlemeIptal = nil
+        bekleyenDilimler.removeAll()
+        onizlemeNesli.artir()
+    }
+
+    func listeyiDoldur(_ sonuc: [SayfaSurumu]) {
         guard !kapatildi else { return }
         surumler = sonuc
         guard !sonuc.isEmpty else { onizlemeMetni("Henüz kayıtlı sürüm yok."); return }
@@ -146,6 +181,8 @@ private final class LinuxGecmisPenceresi {
             gtk_list_box_append(OpaquePointer(liste), etiket)
         }
         gtk_list_box_select_row(OpaquePointer(liste), gtk_list_box_get_row_at_index(OpaquePointer(liste), 0))
+        // İlk sürüm aynı yoldan gelir ama gecikmesiz (seçim sinyali gecikmeli planladıysa iptal edilir).
+        secimDegisti(gecikme: 0)
     }
 
     private func tarihEtiketi(_ tarih: Date) -> String {
@@ -158,26 +195,111 @@ private final class LinuxGecmisPenceresi {
         return bicim.string(from: tarih)
     }
 
-    private var seciliSira: Int? {
+    var seciliSira: Int? {
         gtk_list_box_get_selected_row(OpaquePointer(liste)).map { Int(gtk_list_box_row_get_index($0)) }
     }
 
-    private func onizlemeMetni(_ metin: String) { adaptor.yukle(NSAttributedString(string: metin)) }
+    func onizlemeMetni(_ metin: String) { adaptor.yukle(NSAttributedString(string: metin)) }
 
-    private func secimDegisti() {
+    func secimDegisti(gecikme: TimeInterval = 0.12) {
         guard !kapatildi else { return }
+        onizlemeHazir = false
         guard let sira = seciliSira, surumler.indices.contains(sira) else {
+            onizlemeIptal?()
+            onizlemeIptal = nil
+            bekleyenDilimler.removeAll()
+            onizlemeNesli.artir()
             gtk_widget_set_sensitive(yukle, 0)
             return
         }
-        gtk_widget_set_sensitive(yukle, geriYuklemeBekliyor ? 0 : 1)
-        do {
-            let metin = try SayfaGecmisi.surumMetniniOku(surumler[sira])
-            adaptor.yukle(markdowndenAttributedStringUret(sayfaUstbilgisiniAyir(metin).govde, taban: sayfaKlasoru(url)))
-        } catch {
-            gtk_widget_set_sensitive(yukle, 0)
-            onizlemeMetni("Sürüm okunamadı.")
-            bildir("Sürüm okunamadı", error)
+        let nesil = onizlemeNesli.artir()
+        onizlemeIptal?()
+        onizlemeIptal = nil
+        bekleyenDilimler.removeAll()
+        gtk_widget_set_sensitive(yukle, 0)
+        onizlemeMetni("Önizleme hazırlanıyor…")
+        let surum = surumler[sira]
+        let taban = sayfaKlasoru(url)
+        let baslat: () -> Void = { [weak self] in
+            guard let self, !self.kapatildi, self.onizlemeNesli.guncelMi(nesil) else { return }
+            self.onizlemeyiPlanla(surum: surum, taban: taban, nesil: nesil)
+        }
+        if gecikme > 0 {
+            onizlemeIptal = Platform.zamanlayici(gecikme) { [weak self] in
+                guard let self else { return }
+                self.onizlemeIptal = nil
+                baslat()
+            }
+        } else {
+            baslat()
+        }
+    }
+
+    /// Okuma ve Markdown çevirme seri arka plan kuyruğunda; sonuç ana iş parçacığında yüklenir.
+    /// Kuyrukta bekleyen eski iş güncel değilse pahalı işe hiç başlamaz.
+    private func onizlemeyiPlanla(surum: SayfaSurumu, taban: URL, nesil: UInt) {
+        // Zayıf başvuru ana iş parçacığında kurulur ve yalnız orada açılır.
+        let uygula: (Result<NSAttributedString, Error>) -> Void = { [weak self] sonuc in
+            guard let self, !self.kapatildi, self.onizlemeNesli.guncelMi(nesil) else { return }
+            switch sonuc {
+            case .success(let onizleme):
+                self.onizlemeyiDilimleYukle(onizleme, nesil: nesil)
+            case .failure(let hata):
+                gtk_widget_set_sensitive(self.yukle, 0)
+                self.onizlemeMetni("Sürüm okunamadı.")
+                self.bildir("Sürüm okunamadı", hata)
+            }
+        }
+        Self.onizlemeKuyrugu.async { [onizlemeNesli] in
+            guard onizlemeNesli.guncelMi(nesil) else { return }
+            let sonuc: Result<NSAttributedString, Error> = Result {
+                let metin = try SayfaGecmisi.surumMetniniOku(surum)
+                return markdowndenAttributedStringUret(sayfaUstbilgisiniAyir(metin).govde, taban: taban)
+            }
+            Platform.anaIsParcaciginda { uygula(sonuc) }
+        }
+    }
+
+    /// Metin tek seferde konur; etiketleme paragraf sınırında ~20.000 UTF-16'lık dilimlerle
+    /// ana döngüde art arda yapılır. Seçim değişince kalan dilimler iptal edilir.
+    private func onizlemeyiDilimleYukle(_ onizleme: NSAttributedString, nesil: UInt) {
+        adaptor.metniEtiketsizYukle(onizleme)
+        bekleyenDilimler = Self.dilimAraliklari(uzunluk: adaptor.belge.length,
+                                                 metin: adaptor.belge.string as NSString)
+        sonrakiDilimiUygula(nesil: nesil)
+    }
+
+    private static func dilimAraliklari(uzunluk: Int, metin: NSString) -> [NSRange] {
+        var dilimler: [NSRange] = []
+        var baslangic = 0
+        var konum = 0
+        while konum < uzunluk {
+            let paragraf = metin.paragraphRange(for: NSRange(location: konum, length: 0))
+            guard paragraf.length > 0 else { break }
+            konum = NSMaxRange(paragraf)
+            if konum - baslangic >= 20_000 {
+                dilimler.append(NSRange(location: baslangic, length: konum - baslangic))
+                baslangic = konum
+            }
+        }
+        if baslangic < uzunluk {
+            dilimler.append(NSRange(location: baslangic, length: uzunluk - baslangic))
+        }
+        return dilimler
+    }
+
+    private func sonrakiDilimiUygula(nesil: UInt) {
+        guard !bekleyenDilimler.isEmpty else {
+            onizlemeHazir = true
+            if !geriYuklemeBekliyor { gtk_widget_set_sensitive(yukle, 1) }
+            return
+        }
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self, !self.kapatildi, self.onizlemeNesli.guncelMi(nesil),
+                  !self.bekleyenDilimler.isEmpty else { return }
+            let dilim = self.bekleyenDilimler.removeFirst()
+            self.adaptor.gorunumuUygula(dilim)
+            self.sonrakiDilimiUygula(nesil: nesil)
         }
     }
 
@@ -234,9 +356,10 @@ private final class LinuxGecmisPenceresi {
         } catch { geriYuklemeBasarisiz(error) }
     }
 
-    private func geriYuklemeBasarisiz(_ hata: Error) {
+    func geriYuklemeBasarisiz(_ hata: Error) {
         geriYuklemeBekliyor = false
-        gtk_widget_set_sensitive(yukle, 1)
+        // Bu arada başka sürüm seçildiyse düğmeyi onun önizlemesi açar.
+        gtk_widget_set_sensitive(yukle, onizlemeHazir ? 1 : 0)
         bildir("Sürüm geri yüklenemedi", hata)
     }
 }

@@ -22,29 +22,83 @@ private let kEnUzunBaslik = 120
 /// görünürde normal ama aramada ve yeniden açışta bozuk davranıyordu.
 package func yapistirmaMetniniSadelestir(_ metin: String) -> String {
     let sonuc = NSMutableString(string: metin)
-    sadelestirmeleriUygula(sonuc)
+    for (desen, yenisi, duzenliMi) in kSadelestirmeKurallari {
+        _ = sonuc.replaceOccurrences(of: desen, with: yenisi,
+                                     options: duzenliMi ? .regularExpression : [],
+                                     range: NSRange(location: 0, length: sonuc.length))
+    }
     return String(sonuc)
 }
 
-/// Aynı sadeleştirmeler, öznitelikleri koruyarak yerinde uygulanır.
-private func sadelestirmeleriUygula(_ ms: NSMutableString) {
-    // (desen, yerine, düzenli ifade mi)
-    let kurallar: [(String, String, Bool)] = [
-        ("\r\n", "\n", false),
-        ("\r", "\n", false),
-        ("\u{2028}", "\n", false),   // satır ayırıcı
-        ("\u{2029}", "\n", false),   // paragraf ayırıcı
-        ("\u{00A0}", " ", false),    // kırılmaz boşluk
-        ("\u{200B}", "", false),     // sıfır genişlikli boşluk
-        ("\u{FEFF}", "", false),
-        ("(?m)^[\t ]*([\u{2022}\u{25E6}\u{25AA}\u{00B7}])[\t ]+", "• ", true),  // liste madde imleri
-        ("(?m)[ \t]+$", "", true),   // satır sonu boşluk artıkları
-    ]
-    for (desen, yenisi, duzenliMi) in kurallar {
-        _ = ms.replaceOccurrences(of: desen, with: yenisi,
-                                  options: duzenliMi ? .regularExpression : [],
-                                  range: NSRange(location: 0, length: ms.length))
+/// (desen, yerine, düzenli ifade mi)
+private let kSadelestirmeKurallari: [(String, String, Bool)] = [
+    ("\r\n", "\n", false),
+    ("\r", "\n", false),
+    ("\u{2028}", "\n", false),   // satır ayırıcı
+    ("\u{2029}", "\n", false),   // paragraf ayırıcı
+    ("\u{00A0}", " ", false),    // kırılmaz boşluk
+    ("\u{200B}", "", false),     // sıfır genişlikli boşluk
+    ("\u{FEFF}", "", false),
+    ("(?m)^[\t ]*([\u{2022}\u{25E6}\u{25AA}\u{00B7}])[\t ]+", "• ", true),  // liste madde imleri
+    ("(?m)[ \t]+$", "", true),   // satır sonu boşluk artıkları
+]
+
+/// Aynı sadeleştirmeler, öznitelikler aynı harflerde kalacak şekilde yerinde uygulanır.
+///
+/// Linux'ta `mutableString` metni değiştirir ama öznitelik tablosunu güncellemez: metin
+/// kısalınca biçim yanlış harflere kayar, uzayınca tablonun dışı okunur ve süreç düşer.
+package func sadelestirmeleriUygula(_ kaynak: NSMutableAttributedString) {
+    for (desen, yenisi, duzenliMi) in kSadelestirmeKurallari {
+        // Boyu değişmeyen kural tabloyu bozmaz.
+        guard duzenliMi || desen.utf16.count != yenisi.utf16.count else {
+            _ = kaynak.mutableString.replaceOccurrences(of: desen, with: yenisi, options: [],
+                                                        range: NSRange(location: 0, length: kaynak.length))
+            continue
+        }
+        guard let ifade = try? NSRegularExpression(pattern: duzenliMi ? desen : NSRegularExpression.escapedPattern(for: desen))
+        else { continue }
+        let araliklar = ifade.matches(in: kaynak.string, range: NSRange(location: 0, length: kaynak.length)).map(\.range)
+        if !araliklar.isEmpty { araliklariDegistir(kaynak, araliklar, ile: yenisi) }
     }
+}
+
+/// Sıralı aralıkların yerine `yenisi` konur. Metin ve öznitelikler birlikte yeniden kurulur:
+/// Linux'ta `replaceCharacters` da birleştirici işaretin önündeki boşlukta metni fazladan uzatır.
+private func araliklariDegistir(_ kaynak: NSMutableAttributedString, _ araliklar: [NSRange], ile yenisi: String) {
+    let eski = kaynak.string as NSString
+    let yeniUzunluk = yenisi.utf16.count
+    var parcalar: [String] = []
+    var bicimler: [(NSRange, [NSAttributedString.Key: Any])] = []
+    var eskiKonum = 0, yeniKonum = 0
+
+    func koru(_ son: Int) {
+        let aralik = NSRange(location: eskiKonum, length: son - eskiKonum)
+        guard aralik.length > 0 else { return }
+        let kayma = yeniKonum - eskiKonum
+        parcalar.append(eski.substring(with: aralik))
+        kaynak.enumerateAttributes(in: aralik) { oznitelikler, alt, _ in
+            if !oznitelikler.isEmpty {
+                bicimler.append((NSRange(location: alt.location + kayma, length: alt.length), oznitelikler))
+            }
+        }
+        yeniKonum += aralik.length
+    }
+
+    for aralik in araliklar {
+        koru(aralik.location)
+        if yeniUzunluk > 0 {
+            parcalar.append(yenisi)
+            bicimler.append((NSRange(location: yeniKonum, length: yeniUzunluk),
+                             kaynak.attributes(at: aralik.location, effectiveRange: nil)))
+            yeniKonum += yeniUzunluk
+        }
+        eskiKonum = NSMaxRange(aralik)
+    }
+    koru(eski.length)
+
+    let sonuc = NSMutableAttributedString(string: parcalar.joined())
+    for (aralik, oznitelikler) in bicimler { sonuc.addAttributes(oznitelikler, range: aralik) }
+    kaynak.setAttributedString(sonuc)
 }
 
 // MARK: Zengin metin
@@ -58,7 +112,7 @@ private func sadelestirmeleriUygula(_ ms: NSMutableString) {
 /// kaydetmek çağıranın işidir (bkz. `NotMetinGorunumu`).
 package func disIcerigiNotBicimineCevir(_ gelen: NSAttributedString) -> NSAttributedString {
     let kaynak = NSMutableAttributedString(attributedString: gelen)
-    sadelestirmeleriUygula(kaynak.mutableString)
+    sadelestirmeleriUygula(kaynak)
     guard kaynak.length > 0 else { return NSAttributedString(string: "") }
 
     let govdePunto = govdePuntosunuBul(kaynak)
