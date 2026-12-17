@@ -50,10 +50,14 @@ final class LinuxKatlama {
             self.bas = bas; self.govde = govde; self.metin = metin; self.seviye = seviye; self.katli = katli
         }
     }
+    private let kKatlamaOkBoyu: Int32 = 18
+    private let kKatlamaOkAraligi: Int32 = 4
     private final class Isaret {
         let dugme = gtk_button_new()!
         let nokta = gtk_label_new("…")!
         weak var baslik: Baslik?
+        var katli: Bool?
+        var yer: (Int32, Int32) = (.min, .min)
     }
     private weak var editor: LinuxEditor?
     private let tampon: UnsafeMutablePointer<GtkTextBuffer>
@@ -137,6 +141,7 @@ final class LinuxKatlama {
         editor.degisiklikSonrasi.append { [weak self] in self?.degisiklikBitti() }
         editor.tusOncesi.append { [weak self] tus, durum in self?.tus(tus, durum) ?? false }
         editor.yapistirmaOncesi.append { [weak self] pano in self?.yapistir(pano, kaynak: false) ?? false }
+        editor.tiklamaOncesi.append { [weak self] x, y in self?.okTiklandi(x, y) ?? false }
         let hareket = gtk_event_controller_motion_new()!
         bagla(UnsafeMutableRawPointer(hareket), "motion", unsafeBitCast(katlamaFareC, to: GCallback.self))
         bagla(UnsafeMutableRawPointer(hareket), "leave", unsafeBitCast(katlamaCikisC, to: GCallback.self))
@@ -487,21 +492,34 @@ final class LinuxKatlama {
         cizimGerekli = true
     }
 
+    /// Görünür bir katlama okunun alanına basıldıysa o bölümü katlar/açar ve tıklamayı sahiplenir.
+    private func okTiklandi(_ x: Double, _ y: Double) -> Bool {
+        var bx: Int32 = 0, by: Int32 = 0
+        gtk_text_view_window_to_buffer_coords(gorunum, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bx, &by)
+        guard let isaret = isaretler.first(where: { isaret in
+            isaret.baslik != nil && gtk_widget_get_visible(isaret.dugme) != 0
+                && bx >= isaret.yer.0 && bx < isaret.yer.0 + kKatlamaOkBoyu
+                && by >= isaret.yer.1 && by < isaret.yer.1 + kKatlamaOkBoyu
+        }), let baslik = isaret.baslik else { return false }
+        degistir(!baslik.katli, [baslik])
+        return true
+    }
+
     private func isaretUret() -> Isaret {
         let isaret = Isaret()
-        gtk_widget_add_css_class(isaret.dugme, "flat")
-        gtk_widget_add_css_class(isaret.dugme, "dim-label")
+        // Kutusuz küçük ok: temanın düğme dolgusu yok, bu yüzden sol boşluğa sığar, yazıya taşmaz.
+        gtk_widget_add_css_class(isaret.dugme, "nd-katlama-oku")
         gtk_widget_set_focusable(isaret.dugme, 0)
-        gtk_widget_set_size_request(isaret.dugme, 22, -1)
-        gtk_widget_set_tooltip_text(isaret.dugme, "Bölümü katla / aç (Ctrl+Alt+[ / ])")
+        gtk_widget_set_size_request(isaret.dugme, kKatlamaOkBoyu, kKatlamaOkBoyu)
+        gtk_widget_set_halign(isaret.dugme, GTK_ALIGN_START)
+        gtk_widget_set_valign(isaret.dugme, GTK_ALIGN_START)
+        // Yalnız görünüm: düğmenin kendi "clicked" sinyali denemelerde gelmiyordu. Tıklama,
+        // tablolardaki gibi metin görünümünün yakalama aşamasında okTiklandi ile işlenir.
+        gtk_widget_set_can_target(isaret.dugme, 0)
         gtk_widget_add_css_class(isaret.nokta, "dim-label")
         gtk_widget_set_can_target(isaret.nokta, 0)
         gtk_text_view_add_overlay(gorunum, isaret.dugme, 0, 0)
         gtk_text_view_add_overlay(gorunum, isaret.nokta, 0, 0)
-        GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(isaret.dugme), "clicked") { [weak self, weak isaret] in
-            guard let self, let baslik = isaret?.baslik else { return }
-            self.degistir(!baslik.katli, [baslik])
-        }
         isaretler.append(isaret)
         return isaret
     }
@@ -532,9 +550,18 @@ final class LinuxKatlama {
             gtk_text_view_get_iter_location(gorunum, &bas, &yer)
             let isaret = kullanilan < isaretler.count ? isaretler[kullanilan] : isaretUret()
             kullanilan += 1; isaret.baslik = baslik
-            let uzerinde = fare.map { $0.0 >= yer.x - 24 && $0.0 <= kare.x + kare.width && $0.1 >= yer.y && $0.1 < yer.y + yer.height } ?? false
-            gtk_button_set_label(GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(isaret.dugme)),baslik.katli ? "▸" : "▾")
-            gtk_text_view_move_overlay(gorunum, isaret.dugme, yer.x - 24, yer.y)
+            let uzerinde = fare.map { $0.0 >= yer.x - kKatlamaOkBoyu - kKatlamaOkAraligi - 2 && $0.0 <= kare.x + kare.width && $0.1 >= yer.y && $0.1 < yer.y + yer.height } ?? false
+            if isaret.katli != baslik.katli {
+                isaret.katli = baslik.katli
+                gtk_button_set_icon_name(GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(isaret.dugme)),
+                                         baslik.katli ? "pan-end-symbolic" : "pan-down-symbolic")
+            }
+            // Tamamen sol boşlukta, başlık satırının dikey ortasında; yazıyla arada kKatlamaOkAraligi kalır.
+            let okYeri = (yer.x - kKatlamaOkBoyu - kKatlamaOkAraligi, yer.y + max(0, (yer.height - kKatlamaOkBoyu) / 2))
+            if isaret.yer.0 != okYeri.0 || isaret.yer.1 != okYeri.1 {
+                isaret.yer = okYeri
+                gtk_text_view_move_overlay(gorunum, isaret.dugme, okYeri.0, okYeri.1)
+            }
             gtk_widget_set_visible(isaret.dugme, uzerinde ? 1 : 0)
             // Başlık sonundaki boşlukları atla; metne gerçek üç nokta eklenmez.
             var bitis = bas

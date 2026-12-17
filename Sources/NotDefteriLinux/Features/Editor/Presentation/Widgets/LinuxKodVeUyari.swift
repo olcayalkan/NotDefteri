@@ -13,6 +13,9 @@ enum LinuxKodVeUyari {
 }
 
 /// Çerçeve, satırın dış boşluğunu çıkarıp ortak iç boşluğu geri ekler.
+/// Kopyala düğmesinin kutu çerçevesinin sağ ve üst kenarından içeri uzaklığı.
+private let kKopyalaIcPayi: Int32 = 6
+
 enum LinuxKutuGeometrisi {
     static func dikey(ilkY: Int32, sonY: Int32, sonBoy: Int32) -> (ust: Int32, alt: Int32) {
         let bosluk = LinuxBelgeAdaptoru.kutuBoslugu, ic = Int32(kKutuIcBoslugu)
@@ -113,8 +116,7 @@ private final class KodVeUyariAraclari {
     private weak var editor: LinuxEditor?
     private var gorunum: UnsafeMutablePointer<GtkTextView> { GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(editor!.metinGorunumu)) }
     private let arac = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4)!
-    private let dilEtiketi = gtk_label_new("")!
-    private let kopyala = gtk_button_new_with_label("Kopyala")!
+    private let kopyala = gtk_button_new_from_icon_name("edit-copy-symbolic")!
     private var kopyalaDugmesi: UnsafeMutablePointer<GtkButton> { GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(kopyala)) }
     private let cerceveAlani = gtk_drawing_area_new()!
     private let renkMenusu = gtk_popover_new()!
@@ -170,9 +172,8 @@ private final class KodVeUyariAraclari {
         })
         // "background" Adwaita'da beyaz zemindir; kağıt temasında kendi sınıfımız kullanılır (LinuxTema).
         gtk_widget_add_css_class(arac, "nd-kod-araci")
-        gtk_widget_add_css_class(dilEtiketi, "dim-label")
         gtk_widget_set_focusable(kopyala, 0)
-        gtk_box_append(nd_box(arac), dilEtiketi)
+        kopyalaSimgesi(kopyalandi: false)
         gtk_box_append(nd_box(arac), kopyala)
         gtk_widget_set_visible(arac, 0)
         gtk_text_view_add_overlay(gorunum, arac, 0, 0)
@@ -494,18 +495,17 @@ private final class KodVeUyariAraclari {
         var gorunen = GdkRectangle(), en: Int32 = 0, boy: Int32 = 0
         gtk_text_view_get_visible_rect(gorunum, &gorunen)
         let kimlik = bilgi["kimlik"] ?? ""
-        if aracBlogu?.kimlik != kimlik { bildirim?(); gtk_button_set_label(kopyalaDugmesi, "Kopyala") }
-        gtk_label_set_text(nd_label(dilEtiketi), kodBloguDilEtiketi(bilgi))
+        if aracBlogu?.kimlik != kimlik { bildirim?(); kopyalaSimgesi(kopyalandi: false) }
         // GTK4 görünmez widget'ı 0 genişlikte ölçer; gizliyken ölçünce x sağ kenara taşıyor,
         // görünür olunca kırpılıp ilk fare hareketinde sola zıplıyordu. Önce görünür yapılır.
         gtk_widget_set_visible(arac, 1)
         gtk_widget_measure(arac, GTK_ORIENTATION_HORIZONTAL, -1, nil, &en, nil, nil)
         gtk_widget_measure(arac, GTK_ORIENTATION_VERTICAL, en, nil, &boy, nil, nil)
-        // Konum çizilen çerçeveyle aynı geometriden gelir; şerit üst kenarın ortasına oturur.
+        // Konum çizilen çerçeveyle aynı geometriden gelir; düğme kutunun içinde sağ üst köşededir.
         let ust = kutuDikeyAraligi(aralik).ust
-        let sag = gorunen.x + gorunen.width - gtk_text_view_get_right_margin(gorunum) - 10
+        let sag = gorunen.x + gorunen.width - gtk_text_view_get_right_margin(gorunum) - kKopyalaIcPayi
         aracKaresi = GdkRectangle(x: max(gtk_text_view_get_left_margin(gorunum), sag - en),
-                                 y: max(0, ust - boy / 2), width: en, height: boy)
+                                 y: ust + kKopyalaIcPayi, width: en, height: boy)
         guard aracKaresi.y + boy > gorunen.y, aracKaresi.y < gorunen.y + gorunen.height else { araciGizle(); return }
         aracBlogu = (aralik, kimlik)
         // GtkTextView overlay konumu buffer koordinatıdır; pencere koordinatı değildir.
@@ -538,12 +538,12 @@ private final class KodVeUyariAraclari {
         }
         guard let govde else { return }
         gdk_clipboard_set_text(gtk_widget_get_clipboard(editor.metinGorunumu), govde)
-        gtk_button_set_label(kopyalaDugmesi, "Kopyalandı")
+        kopyalaSimgesi(kopyalandi: true)
         bildirim?()
         bildirim = Platform.zamanlayici(1.2) { [weak self] in
             guard let self, !self.kapandi else { return }
             self.bildirim = nil
-            gtk_button_set_label(self.kopyalaDugmesi, "Kopyala")
+            self.kopyalaSimgesi(kopyalandi: false)
             self.araciGuncelle()
         }
         araciGuncelle()
@@ -733,8 +733,15 @@ private final class KodVeUyariAraclari {
     private func araciGizle() {
         aracBlogu = nil
         bildirim?(); bildirim = nil
-        gtk_button_set_label(kopyalaDugmesi, "Kopyala")
+        kopyalaSimgesi(kopyalandi: false)
         gtk_widget_set_visible(arac, 0)
+    }
+
+    /// Yalnız simge: kopyalanınca kısa süre onay işareti; metin ipucunda (GTK onu erişilebilir açıklama yapar).
+    private func kopyalaSimgesi(kopyalandi: Bool) {
+        gtk_button_set_icon_name(kopyalaDugmesi, kopyalandi ? "object-select-symbolic" : "edit-copy-symbolic")
+        let ad = kopyalandi ? "Kopyalandı" : "Kodu kopyala"
+        gtk_widget_set_tooltip_text(kopyala, ad)
     }
 
     private func panelleriKapat() {

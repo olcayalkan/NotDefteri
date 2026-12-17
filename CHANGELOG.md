@@ -10,6 +10,8 @@ and this project adheres to
 
 ### Fixed
 
+- Linux: the heading fold toggle is now a small borderless arrow in the left margin, centered on the heading, and no longer covers the heading text; clicking it folds and unfolds reliably, also in narrow windows.
+- Linux: the code block copy button sits inside the box in the top-right corner as an icon, and shows a check mark after copying.
 - Code blocks and callouts share one box rule (macOS and Linux): blank lines in the middle stay in the box, the third Enter on the last line leaves it and drops the trailing blank lines; Ctrl+Enter leaves from anywhere.
 - macOS: a code block or callout at the very top of a page no longer has its top border cut off.
 - macOS: after scrolling with the wheel, the block drag handle follows the block under the pointer instead of staying on the previous one.
