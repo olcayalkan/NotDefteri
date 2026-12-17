@@ -29,6 +29,9 @@ and this project adheres to
 - Linux: adding a web address with Ctrl+K right before or after a table no longer prevents the note from being saved or loses the address.
 - Linux: deleting any part of a `<br>` in a table cell now removes the whole line break.
 - Linux: continuing to type in a table cell after the cell editor opens now keeps the cursor at the insertion point, including with emoji and combining characters.
+- Linux: pasting an image no longer crashes or lands in the wrong place when the text changes while the clipboard is being read.
+- Linux: clipboard and dropped file lists no longer leak their list nodes.
+- Linux: the table dialog now shows which field is not a whole number instead of silently doing nothing.
 
 ### Added
 
