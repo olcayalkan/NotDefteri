@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not Defteri</title>
+<style>
+{{STYLE}}
+</style>
+</head>
+<body>
+  <header id="baslik">
+    <div class="baslikSol">
+      <button class="baslikDugme" id="bPanel" data-ikon="panel" title="Kenar Paneli Göster/Gizle (Ctrl+Alt+S)"></button>
+      <button class="baslikDugme" id="bYeni" data-ikon="yeni" title="Yeni Not (Ctrl+N)"></button>
+      <button class="baslikDugme" id="bGeri" data-ikon="geri" title="Geri Al (Ctrl+Z)"></button>
+      <button class="baslikDugme" id="bIleri" data-ikon="ileri" title="Yinele (Ctrl+Y)"></button>
+    </div>
+    <div class="baslikOrta" id="baslikOrta">
+      <div id="notAdi">Yeni Not</div>
+      <div id="yol" class="yol gizli"></div>
+    </div>
+    <div class="baslikSag">
+      <button class="baslikDugme" id="bTamEkran" data-ikon="tamEkran" title="Tam Ekran (Ctrl+Alt+F)"></button>
+      <button class="baslikDugme" id="bSabitle" data-ikon="sabitle" title="Sabitle (her zaman üstte)"></button>
+      <button class="baslikDugme" id="bArkaya" data-ikon="arkaya" title="Arka plana at"></button>
+      <button class="baslikDugme" id="bKapat" data-ikon="kapat" title="Kapat"></button>
+    </div>
+  </header>
+
+  <div id="govde">
+    <aside id="panel">
+      <button id="anaSayfaDugme"><span data-ikon="ev" class="dugmeIkon"></span><span>Ana Sayfa</span></button>
+      <div id="aramaKutu">
+        <span class="aramaIkon" data-ikon="ara"></span>
+        <input id="aramaAlani" type="text" placeholder="Notlarda ara..." autocomplete="off" spellcheck="false">
+        <button id="aramaTemizle" title="Aramayı temizle">×</button>
+      </div>
+      <div id="agacSar"><div id="agac"></div></div>
+      <div id="baslikCubugu">
+        <button data-seviye="1" title="En büyük başlık (satır başında /1 + boşluk)">B1</button>
+        <button data-seviye="2" title="Alt başlık (/2 + boşluk)">B2</button>
+        <button data-seviye="3" title="Küçük başlık (/3 + boşluk)">B3</button>
+        <button data-seviye="0" title="Normal metin (/0 + boşluk)">Aa</button>
+      </div>
+      <div id="puntoCubugu">
+        <button id="puntoAz" title="Seçili yazının puntosunu küçült (Ctrl+-)">A−</button>
+        <span id="puntoEtiket">14 pt</span>
+        <button id="puntoArt" title="Puntoyu Büyüt (Ctrl+*)">A+</button>
+      </div>
+      <button id="copDugme" title="Çöp kutusu"><span data-ikon="cop" class="dugmeIkon"></span><span>Çöp kutusu</span></button>
+    </aside>
+    <div id="tutamac"></div>
+    <main id="icerik">
+      <div id="anaSayfa" class="gizli"></div>
+      <div id="editorSar" class="gizli">
+        <div id="editor" spellcheck="false"></div>
+      </div>
+      <div id="icindekiler" class="gizli"></div>
+      <div id="sayfaSecenek" class="gizli">
+        <button id="secenekDugme" title="Sayfa seçenekleri">⋯</button>
+      </div>
+      <div id="altBilgi"></div>
+    </main>
+  </div>
+
+  <div id="menuKatman"></div>
+  <div id="modalKatman"></div>
+  <div id="toast" class="gizli"></div>
+  <script>
+{{APP1}}
+  </script>
+  <script>
+{{APP2}}
+  </script>
+  <script>
+{{APP3}}
+  </script>
+  <script>
+{{APP4}}
+  </script>
+  <script>
+{{APP5}}
+  </script>
+</body>
+</html>
+
+
+
+
