@@ -929,7 +929,10 @@ private final class LinuxTabloYoneticisi {
         if editor?.belge.string == kendiBelgesi { konumlandir(); return }
         guard let tablo = etkin(), let metin = tablo.model.hucre(satir: satir, sutun: sutun) else { kapat(); return }
         if String(cString: gtk_editable_get_text(OpaquePointer(giris.widget))) != metin {
+            // Metni ayarlamak imleci başa alır; ertelenmiş yenileme konumu bozmasın.
+            let konum = gtk_editable_get_position(OpaquePointer(giris.widget))
             giris.metniAyarla(metin)
+            gtk_editable_set_position(OpaquePointer(giris.widget), konum)
         }
         konumlandir()
     }
@@ -1002,6 +1005,19 @@ private final class LinuxTabloYoneticisi {
         let belge: String
     }
     private var bekleyen: BekleyenHucre?
+    /// `hucre()` metnindeki UTF-16 konumunu `gtk_editable_set_position`in saydığı
+    /// Unicode skaler konumuna çevirir; `nil` sonda, aralık dışı değer uçlarda kalır.
+    private func skalerKonumu(_ metin: String, utf16Konumu: Int?) -> Int32 {
+        guard let utf16Konumu else { return -1 }
+        let hedef = min(max(utf16Konumu, 0), (metin as NSString).length)
+        var gecilen = 0, sonuc = 0
+        for skaler in metin.unicodeScalars {
+            let genislik = skaler.value > 0xFFFF ? 2 : 1
+            guard gecilen + genislik <= hedef else { break }
+            gecilen += genislik; sonuc += 1
+        }
+        return Int32(sonuc)
+    }
     private func planla(_ islem: BekleyenHucre) {
         let zatenPlanli = bekleyen != nil
         bekleyen = islem
@@ -1018,7 +1034,9 @@ private final class LinuxTabloYoneticisi {
                 self.ac(tablo, satir: islem.satir, sutun: islem.sutun, parcaIndeksi: islem.parca, tumunuSec: false)
                 self.giris?.metniAyarla(islem.metin)
                 self.kaydet(islem.metin)
-                if let giris = self.giris { gtk_editable_set_position(OpaquePointer(giris.widget), -1) }
+                if let giris = self.giris {
+                    gtk_editable_set_position(OpaquePointer(giris.widget), self.skalerKonumu(islem.metin, utf16Konumu: islem.eklemeYeri))
+                }
             } else {
                 self.kaydet(islem.metin, hedef: tablo, hedefSatir: islem.satir, hedefSutun: islem.sutun)
             }
@@ -1064,7 +1082,20 @@ private final class LinuxTabloYoneticisi {
               let sonYer = tablo.model.gorunenKonumdanHucreKonumuna(satir: basBilgi.satir, sutun: basBilgi.sutun,
                                                                   konum: sonBilgi.gorunenKonumu),
               basYer <= sonYer, sonYer <= (eski as NSString).length else { return true }
-        let yeni = (eski as NSString).replacingCharacters(in: NSRange(location: basYer, length: sonYer - basYer), with: "")
+        // `<br>`nin herhangi bir karakterine dokunan silme satır sonunun tamamını siler: son uç
+        // işaretin ortasındaysa sonrasına yuvarlanır (baş uç zaten öncesi sayılır). İki ucu aynı
+        // görünen konuma düşen aralık yalnız dolgu/çerçevedir; hiçbir şey silinmez.
+        var silmeSonu = sonYer
+        let sonGorunen = sonBilgi.gorunenKonumu
+        if sonGorunen > basBilgi.gorunenKonumu,
+           let gorunen = tablo.model.gorunenMetin(satir: basBilgi.satir, sutun: basBilgi.sutun) as NSString?,
+           let br = (1...3).map({ sonGorunen - $0 }).first(where: {
+               $0 >= 0 && $0 + 4 <= gorunen.length && gorunen.substring(with: NSRange(location: $0, length: 4)) == "<br>"
+           }),
+           let yer = tablo.model.gorunenKonumdanHucreKonumuna(satir: basBilgi.satir, sutun: basBilgi.sutun, konum: br + 4) {
+            silmeSonu = yer
+        }
+        let yeni = (eski as NSString).replacingCharacters(in: NSRange(location: basYer, length: silmeSonu - basYer), with: "")
         planla(BekleyenHucre(kimlik: tablo.kimlik, satir: basBilgi.satir, sutun: basBilgi.sutun, parca: basBilgi.parcaIndeksi,
                             metin: yeni, eklemeYeri: basYer, belge: editor.belge.string))
         return true
