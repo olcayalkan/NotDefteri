@@ -90,6 +90,22 @@ enum LinuxGorseller {
         guard let yonetici = yonetici(tampon) else { return }
         yonetici.kayitDurdurSayaci = max(0, yonetici.kayitDurdurSayaci - 1)
     }
+
+    /// `gdk_file_list_get_files` "transfer container" döner: baş düğüm saklanır ve dönüşte
+    /// bırakılır; öğeler (GFile) GdkFileList'indir, düğümlerle birlikte serbest bırakılmaz.
+    static func dosyaListesiURLleri(_ kutu: OpaquePointer) throws -> [URL] {
+        let bas = gdk_file_list_get_files(kutu)
+        defer { g_slist_free(bas) }
+        var sonuc: [URL] = [], liste = bas
+        while let oge = liste {
+            guard let dosya = oge.pointee.data, let yol = g_file_get_path(OpaquePointer(dosya)) else {
+                throw GorselHatasi.metin("Yalnızca yerel dosya yolları destekleniyor.")
+            }
+            sonuc.append(URL(fileURLWithPath: String(cString: yol))); g_free(yol)
+            liste = oge.pointee.next
+        }
+        return sonuc
+    }
 }
 
 private final class LinuxGorselYoneticisi {
@@ -192,7 +208,6 @@ private final class LinuxGorselYoneticisi {
     }
 
     private func degisti() {
-        surum += 1
         guard editor?.editorEtkin == true else { sifirla(); return }
         bekleyen?()
         let tarih = nesil
@@ -206,6 +221,9 @@ private final class LinuxGorselYoneticisi {
     private func genisligiGuncelle() { for hucre in hucreler { hucre.genisligiGuncelle() } }
 
     func kaydet(aralik: NSRange, eski: NSAttributedString, yeni: NSAttributedString) {
+        // Sürüm burada, geciken `degisiklikSonrasi` bildiriminden önce artar; geri alma ve
+        // sessiz yeniden sarma da konumları kaydırır, o yüzden sayaç denetimlerden önce artar.
+        surum += 1
         guard kayitDurdurSayaci == 0, !geriAliniyor else { return }
         // Silme sinyali tampon değişmeden gelir; imleç hâlâ özgün konumdadır.
         var imlecBasta = false
@@ -366,6 +384,9 @@ private final class LinuxGorselYoneticisi {
 
     private func ekle(_ deger: UnsafePointer<GValue>, aralik: NSRange) -> Bool {
         guard let editor, let url = editor.acikURL, gtk_text_view_get_editable(gorunum(editor)) != 0 else { return false }
+        // Pano okuması sürerken aralık bayatlayabilir; kopyalamadan önce güncel uzunlukla doğrula.
+        let uzunluk = editor.belgeyiOku { $0.length }
+        guard aralik.location >= 0, aralik.length >= 0, NSMaxRange(aralik) <= uzunluk else { return false }
         do {
             let klasor = try hedefKlasor(url)
             let kaynaklar = try kaynaklar(deger)
@@ -424,15 +445,7 @@ private final class LinuxGorselYoneticisi {
 
     private func kaynaklar(_ deger: UnsafePointer<GValue>) throws -> [(url: URL, gecici: Bool)] {
         if deger.pointee.g_type == gdk_file_list_get_type(), let kutu = g_value_get_boxed(deger) {
-            var sonuc: [(URL, Bool)] = [], liste = gdk_file_list_get_files(OpaquePointer(kutu))
-            while let oge = liste {
-                guard let dosya = oge.pointee.data, let yol = g_file_get_path(OpaquePointer(dosya)) else {
-                    throw GorselHatasi.metin("Yalnızca yerel dosya yolları destekleniyor.")
-                }
-                sonuc.append((URL(fileURLWithPath: String(cString: yol)), false)); g_free(yol)
-                liste = oge.pointee.next
-            }
-            return sonuc
+            return try LinuxGorseller.dosyaListesiURLleri(OpaquePointer(kutu)).map { (url: $0, gecici: false) }
         }
         guard deger.pointee.g_type == gdk_texture_get_type(), let nesne = g_value_get_object(deger) else { return [] }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("NotDefteri-\(UUID().uuidString).png")

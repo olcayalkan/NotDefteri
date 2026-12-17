@@ -94,6 +94,18 @@ enum LinuxDiyalog {
             gtk_box_append(nd_box(satirKutusu), alan)
             gtk_box_append(nd_box(kutu), satirKutusu)
         }
+        // Başta gizli; yer kaplamaması için görünürlük kapatılır, hata olunca açılır.
+        let hataEtiketi = gtk_label_new("")!
+        gtk_widget_add_css_class(hataEtiketi, "error")
+        gtk_label_set_wrap(nd_label(hataEtiketi), 1)
+        gtk_label_set_xalign(nd_label(hataEtiketi), 0)
+        gtk_widget_set_visible(hataEtiketi, 0)
+        gtk_box_append(nd_box(kutu), hataEtiketi)
+        for alan in [satir, sutun] {
+            GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(alan), "changed") {
+                gtk_widget_set_visible(hataEtiketi, 0)
+            }
+        }
         let dugmeler = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8)!
         gtk_widget_set_halign(dugmeler, GTK_ALIGN_END)
         let vazgec = gtk_button_new_with_label("Vazgeç")!
@@ -103,8 +115,20 @@ enum LinuxDiyalog {
         let onayla: () -> Void = {
             let satirMetni = String(cString: gtk_editable_get_text(OpaquePointer(satir)))
             let sutunMetni = String(cString: gtk_editable_get_text(OpaquePointer(sutun)))
-            guard let satirSayisi = Int(satirMetni.trimmingCharacters(in: .whitespaces)),
-                  let sutunSayisi = Int(sutunMetni.trimmingCharacters(in: .whitespaces)) else { return }
+            guard let satirSayisi = Int(satirMetni.trimmingCharacters(in: .whitespaces)) else {
+                gtk_label_set_text(nd_label(hataEtiketi), "Satır için bir tam sayı yazın.")
+                gtk_widget_set_visible(hataEtiketi, 1)
+                gtk_widget_grab_focus(satir)
+                gtk_editable_select_region(OpaquePointer(satir), 0, -1)
+                return
+            }
+            guard let sutunSayisi = Int(sutunMetni.trimmingCharacters(in: .whitespaces)) else {
+                gtk_label_set_text(nd_label(hataEtiketi), "Sütun için bir tam sayı yazın.")
+                gtk_widget_set_visible(hataEtiketi, 1)
+                gtk_widget_grab_focus(sutun)
+                gtk_editable_select_region(OpaquePointer(sutun), 0, -1)
+                return
+            }
             gtk_window_destroy(nd_window(diyalog))
             Platform.anaIsParcaciginda { yanit(satirSayisi, sutunSayisi) }
         }
