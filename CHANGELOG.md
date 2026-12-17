@@ -21,6 +21,13 @@ and this project adheres to
 - macOS: typing `-` and pressing Tab at the start of a line starts a bullet (•), like `- `.
 - Linux: applying an inline format (such as font size) to a selection no longer loses the selection.
 - Linux: tables now wrap to the window width instead of overflowing; when the window narrows, cells wrap onto multiple visual lines (saved Markdown is unchanged), and a table that cannot fit even at the minimum column width keeps horizontal scrolling.
+- Pages with very long names (242 bytes or more) can be moved to the trash again, and restoring one whose original place is taken shortens the name to fit the file name limit instead of failing.
+- Linux: text with a Unicode line separator (U+0085, U+2028, U+2029), or a `|` followed by a combining mark, pasted into a table cell is no longer silently lost; separators are saved as `<br>`.
+- Linux: applying a web address to a page link now replaces it cleanly, even when only part of the link was selected, and one undo brings it back.
+- Linux: moving a page in the sidebar now shows a "Sıralanamadı" warning if its order can't be saved.
+- Linux: adding a web address with Ctrl+K right before or after a table no longer prevents the note from being saved or loses the address.
+- Linux: deleting any part of a `<br>` in a table cell now removes the whole line break.
+- Linux: continuing to type in a table cell after the cell editor opens now keeps the cursor at the insertion point, including with emoji and combining characters.
 
 ### Added
 

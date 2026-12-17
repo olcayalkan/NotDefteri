@@ -100,7 +100,7 @@ final class LinuxDuzenlemeAraclari {
     private var slashAraligi: NSRange?
     private var kapatilanSlash: Int?
     private var baglantiSecimi: NSRange?
-    private let urlGirisi = gtk_entry_new()!
+    let urlGirisi = gtk_entry_new()!
     private let urlHatasi = gtk_label_new("")!
     let bulCubugu = gtk_search_bar_new()!
     let bulGirisi = gtk_search_entry_new()!
@@ -636,7 +636,7 @@ final class LinuxDuzenlemeAraclari {
         GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(baglanti), "closed") { [weak self] in self?.baglantiSecimi = nil }
     }
 
-    private func baglantiAc() {
+    func baglantiAc() {
         guard let editor else { return }
         baglantiSecimi = LinuxMetinDonusumu.secim(editor.tampon)
         let belge = editor.belge, konum = baglantiSecimi!.location
@@ -648,7 +648,7 @@ final class LinuxDuzenlemeAraclari {
         gtk_widget_grab_focus(urlGirisi)
     }
 
-    private func baglantiUygula() {
+    func baglantiUygula() {
         guard let editor, let secim = baglantiSecimi, NSMaxRange(secim) <= editor.belge.length else { baglantiKapat(); return }
         let metin = giris(urlGirisi).trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URL(string: metin)
@@ -658,17 +658,72 @@ final class LinuxDuzenlemeAraclari {
         uygulaniyor = true
         gtk_text_buffer_begin_user_action(editor.tampon)
         LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+        // Web adresi uygulanan yer sayfa bağını bütün bırakmaz: seçimle kesişen (seçimsizse
+        // imlecin içindeki) bağın tamamı kırılan aralık sayılır; yoksa dışarıda kalan
+        // `[[` ve `fa]]` parçaları geçersiz sayfa bağı taşır, kaydedilince yeniden bağ olur.
+        // Bitişik aynı hedefli bağlar öznitelikte tek aralık olduğundan bağlar metinden tek tek bulunur.
+        // Kırılan aralığın özniteliği ekleme başarılıysa kaldırılır: ekleme tablo
+        // çerçevesinde reddedilirse sayfa bağı dokunulmadan kalır, boş geri alma adımı oluşmaz.
+        var kirilan: NSRange?
+        if !metin.isEmpty {
+            var aralik: NSRange? = secim.length > 0 ? secim : nil
+            let belge = editor.belge
+            for bag in sayfaBaglariniBul(belge.string) where belge.attribute(kSayfaBagiAnahtari, at: bag.aralik.location, effectiveRange: nil) != nil {
+                let bagAraligi = bag.aralik
+                let dokunuyor = secim.length > 0
+                    ? NSIntersectionRange(bagAraligi, secim).length > 0
+                    : bagAraligi.location < secim.location && secim.location < NSMaxRange(bagAraligi)
+                guard dokunuyor else { continue }
+                aralik = aralik.map { NSUnionRange($0, bagAraligi) } ?? bagAraligi
+            }
+            kirilan = aralik
+        }
+        let urlUzunlugu = (metin as NSString).length
+        var bicimAraligi = secim
+        var bicimUygulanacak = true
         if secim.length == 0, !metin.isEmpty {
+            let oncekiMetin = editor.belge.string
             let o = editor.belgeyiOku { belge in
-                var o = belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:]
-                for anahtar in [kBlokIsaretiAnahtari, kGorselAnahtari, kBosKodSatiriAnahtari, kMarkdownKaynakAnahtari] { o.removeValue(forKey: anahtar) }
+                var o = LinuxEditor.yapisalYazimIsaretleriniTemizle(
+                    belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:])
+                for anahtar in [kGorselAnahtari, kMarkdownKaynakAnahtari, kSayfaBagiAnahtari] { o.removeValue(forKey: anahtar) }
                 return o
             }
             editor.aralikDegistir(secim, ile: NSAttributedString(string: metin, attributes: o))
-            LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: secim.location, length: (metin as NSString).length))
+            guard editor.belge.string != oncekiMetin else {
+                // Ekleme reddedildi (örn. imleç tablo çerçevesinde): seçim eski yerinde
+                // kalsın, biçim uygulanmasın, popover hata iletisiyle açık kalsın.
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
+                gtk_text_buffer_end_user_action(editor.tampon)
+                uygulaniyor = false
+                gtk_label_set_text(nd_label(urlHatasi), "Buraya bağlantı eklenemez.")
+                return
+            }
+            bicimAraligi = NSRange(location: secim.location, length: urlUzunlugu)
+            // Metin hücrede sarıp kaymış olabilir: tam olarak URL yerinde değilse
+            // metin kalsın ama yanlış yere bağlantı uygulanmasın.
+            let guncel = editor.belge.string as NSString
+            bicimUygulanacak = secim.location + urlUzunlugu <= guncel.length
+                && guncel.substring(with: bicimAraligi) == metin
+            if bicimUygulanacak {
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, bicimAraligi)
+            }
         }
-        editor.satirIciBicimUygula(kCiplakBagAnahtari, deger: nil)
-        editor.satirIciBicimUygula(kBaglantiAnahtari, deger: metin.isEmpty ? nil : url)
+        if bicimUygulanacak {
+            if let kirilan {
+                var uygulanacakKirilan = kirilan
+                if secim.length == 0, !metin.isEmpty,
+                   kirilan.location < secim.location, secim.location < NSMaxRange(kirilan) {
+                    // Eklenen metin kırılan bağın içindedir; aralık eklenen uzunluk kadar genişler.
+                    uygulanacakKirilan.length += urlUzunlugu
+                }
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, uygulanacakKirilan)
+                editor.satirIciBicimUygula(kSayfaBagiAnahtari, deger: nil)
+                LinuxMetinDonusumu.secimiAyarla(editor.tampon, bicimAraligi)
+            }
+            editor.satirIciBicimUygula(kCiplakBagAnahtari, deger: nil)
+            editor.satirIciBicimUygula(kBaglantiAnahtari, deger: metin.isEmpty ? nil : url)
+        }
         gtk_text_buffer_end_user_action(editor.tampon)
         uygulaniyor = false
         baglantiKapat()
