@@ -243,6 +243,25 @@ final class TabloSarilanTestleri: XCTestCase {
         pompala(0.05)
     }
 
+    /// Hücre girişini tıklamayla açar; giriş açık kalır, çağıran kapatır.
+    private func hucreGirisiAc(_ editor: LinuxEditor, tabloIndeksi: Int, satir: Int, sutun: Int) -> UnsafeMutablePointer<GtkWidget>? {
+        let kayitlar = LinuxTablolar.kayitlar(editor: editor)
+        guard kayitlar.indices.contains(tabloIndeksi),
+              let parca = kayitlar[tabloIndeksi].model.hucreParcalari(satir: satir, sutun: sutun)?.first else { return nil }
+        let konum = kayitlar[tabloIndeksi].aralik.location + parca.gorselAralik.location
+            + (parca.gorselAralik.length > 0 ? 1 : 0)
+        let gorunum: UnsafeMutablePointer<GtkTextView> = GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(editor.metinGorunumu))
+        var iter = LinuxMetinDonusumu.iter(editor.tampon, konum)
+        var kare = GdkRectangle()
+        gtk_text_view_get_iter_location(gorunum, &iter, &kare)
+        var x: Int32 = 0, y: Int32 = 0
+        gtk_text_view_buffer_to_window_coords(gorunum, GTK_TEXT_WINDOW_WIDGET, kare.x + 2,
+                                              kare.y + max(1, kare.height / 2), &x, &y)
+        guard editor.tiklamaOncesi.contains(where: { $0(Double(x), Double(y)) }) else { return nil }
+        guard bekle({ self.girisBul(editor.metinGorunumu) != nil }) else { return nil }
+        return girisBul(editor.metinGorunumu)
+    }
+
     /// Hücreyi giriş üzerinden düzenler; başarıda girişi kapatır.
     private func hucreyiDuzenle(_ editor: LinuxEditor, tabloIndeksi: Int, satir: Int, sutun: Int, yeni: String) -> Bool {
         let kayitlar = LinuxTablolar.kayitlar(editor: editor)
@@ -544,5 +563,75 @@ final class TabloSarilanTestleri: XCTestCase {
         XCTAssertTrue(bekle { sessizBildirimSayisi > sayiOnce },
                       "sessiz sarma görünüm kancalarını çalıştırmalı (sayaç eşit: \(sessizBildirimSayisi))")
         XCTAssertFalse(editor.kaydedilmemisDegisiklikVar, "sessiz sarma notu kirletmemeli")
+    }
+
+    // MARK: - Satır ayracı yazımı
+
+    func testHucreGirisineYazilanAyraclarDosyayaBrOlarakGider() throws {
+        try XCTSkipUnless(Self.gtkHazir, "GTK grafik ekranı yok.")
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
+                          "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
+        let ayraclar: [(ad: String, ham: String)] = [
+            ("U+0085", "\u{0085}"), ("U+2028", "\u{2028}"), ("U+2029", "\u{2029}"),
+        ]
+        for (ad, ham) in ayraclar {
+            let (pencere, editor, url) = try ac(ornekIcerik, 1150)
+            let ayracli = "bir\(ham)iki"
+            let giris = try XCTUnwrap(hucreGirisiAc(editor, tabloIndeksi: 0, satir: 1, sutun: 0))
+            g_object_ref(UnsafeMutableRawPointer(giris))
+            gtk_editable_set_text(OpaquePointer(giris), ayracli)
+            XCTAssertTrue(bekle { markdownMetniUret(editor.belge).contains("bir<br>iki") },
+                          "\(ad): giriş metni kayda `<br>` olarak gitmeli")
+            gtk_editable_set_position(OpaquePointer(giris), -1)
+            var yer = gtk_editable_get_position(OpaquePointer(giris))
+            gtk_editable_insert_text(OpaquePointer(giris), "EKSTRA", -1, &yer)
+            XCTAssertTrue(bekle { markdownMetniUret(editor.belge).contains("bir<br>ikiEKSTRA") },
+                          "\(ad): ek metin de girişten kayda gitmeli")
+            XCTAssertTrue(editor.simdiKaydet())
+            let dosyaMetni = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertTrue(dosyaMetni.contains("bir<br>iki"), "\(ad): \(dosyaMetni)")
+            XCTAssertTrue(dosyaMetni.contains("bir<br>ikiEKSTRA"), "\(ad): \(dosyaMetni)")
+            _ = tusGonder(giris, tus: 0xff1b, durum: 0)
+            g_object_unref(UnsafeMutableRawPointer(giris))
+            pompala(0.05)
+            gtk_window_destroy(nd_window(pencere.pencere))
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
+    }
+
+    func testHucreIcineAralikDegistirIleYapistirilanAyracImleciBozmaz() throws {
+        try XCTSkipUnless(Self.gtkHazir, "GTK grafik ekranı yok.")
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NOTDEFTERI_KOK"]?.hasPrefix("/tmp/") == true,
+                          "Bütünleşme testi sentetik NOTDEFTERI_KOK gerektirir.")
+        let ayraclar: [(ad: String, ham: String)] = [
+            ("U+0085", "\u{0085}"), ("U+2028", "\u{2028}"), ("U+2029", "\u{2029}"),
+        ]
+        for (ad, ham) in ayraclar {
+            let (pencere, editor, url) = try ac(ornekIcerik, 1150)
+            let ayracli = "bir\(ham)iki"
+            let kayitlar = LinuxTablolar.kayitlar(editor: editor)
+            let tabloKaydi = try XCTUnwrap(kayitlar.first)
+            let parca = try XCTUnwrap(tabloKaydi.model.hucreParcalari(satir: 1, sutun: 0)?.first)
+            let konum = tabloKaydi.aralik.location + parca.gorselAralik.location
+            LinuxMetinDonusumu.secimiAyarla(editor.tampon, NSRange(location: konum, length: 0))
+            editor.aralikDegistir(NSRange(location: konum, length: 0),
+                                  ile: NSAttributedString(string: ayracli))
+            XCTAssertTrue(bekle { markdownMetniUret(editor.belge).contains("bir<br>iki") },
+                          "\(ad): yapıştırılan metin kayda `<br>` olarak gitmeli; \(markdownMetniUret(editor.belge))")
+            // İmleç yapıştırılan metnin hemen sonunda kalmalı; ZZ tampon üzerinden yazılır.
+            gtk_text_buffer_insert_interactive_at_cursor(editor.tampon, "ZZ", -1, 1)
+            pompala(0.05)
+            XCTAssertTrue(bekle { markdownMetniUret(editor.belge).contains("bir<br>ikiZZ") },
+                          "\(ad): ZZ yapıştırılan metnin hemen sonunda olmalı; \(markdownMetniUret(editor.belge))")
+            XCTAssertTrue(editor.simdiKaydet())
+            let dosyaMetni = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertTrue(dosyaMetni.contains("bir<br>ikiZZ"), "\(ad): \(dosyaMetni)")
+            if let acikGiris = girisBul(editor.metinGorunumu) {
+                _ = tusGonder(acikGiris, tus: 0xff1b, durum: 0)
+                pompala(0.03)
+            }
+            gtk_window_destroy(nd_window(pencere.pencere))
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
     }
 }
