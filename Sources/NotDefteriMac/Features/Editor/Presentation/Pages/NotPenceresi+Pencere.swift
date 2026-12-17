@@ -157,7 +157,12 @@ extension NotPenceresi {
     override func becomeKey() {
         super.becomeKey()
         // Silinen sayfada içerik penceresi kapanabilir; odak geçişi bitince yapılır.
-        DispatchQueue.main.async { [weak self] in self?.diskleEsitle() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.diskleEsitle()
+            // İçerik penceresinde kenar panel yok; dış değişiklik denetimi yapılmaz.
+            if !self.icerikModu { self.kenarPaneli.disDegisiklikleriDenetle() }
+        }
     }
 
     /// Pencere odağı kaybettiğinde bekleyen değişikliği hemen yazar.

@@ -17,7 +17,9 @@ extension KenarPaneli {
         defer { yenilemeSuruyor = false }
         favoriler.olmayanlariDusur()
         sayfaBaglantilari.olmayanSonAcilanlariDusur()
-        tumKokDugumler = agaciYukle()
+        let kok = notlarKlasoru()
+        kokURL = kok
+        tumKokDugumler = agaciYukle(kok)
         tumNotlar = notlariDuzlestir(tumKokDugumler)
         let mevcut = Set(tumNotlar)
         // Panel gizliyken de silinen notlar ana sayfa ve bağlantı önbelleğinde kalmaz.
@@ -28,6 +30,41 @@ extension KenarPaneli {
         sayfaIndeksiniGuncelle()
         baglantiOnbellegiDegisti?()
         filtreUygula()
+    }
+
+    /// Pencere öne gelince dış değişikliği arka planda denetler; yapı aynıysa liste kurulmaz.
+    func disDegisiklikleriDenetle() {
+        guard !disDenetimSuruyor else { return }
+        disDenetimSuruyor = true
+        let kok = kokURL ?? notlarKlasoru()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Kök tarama öncesi ve sonrası okunabilmeli; yoksa boş liste uygulanmasın.
+            guard (try? FileManager.default.contentsOfDirectory(atPath: kok.path)) != nil else {
+                DispatchQueue.main.async { self?.disDenetimSuruyor = false }
+                return
+            }
+            let yeniYapi = agacYapisi(agaciYukle(kok))
+            guard (try? FileManager.default.contentsOfDirectory(atPath: kok.path)) != nil else {
+                DispatchQueue.main.async { self?.disDenetimSuruyor = false }
+                return
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.disDenetimSuruyor = false
+                // Yapı aynıysa disk okunmaz.
+                guard agacYapisi(self.tumKokDugumler) != yeniYapi else { return }
+                // Yapı değiştiyse kök hâlâ okunabiliyor mu; okunamıyorsa vazgeç.
+                guard (try? FileManager.default.contentsOfDirectory(atPath: kok.path)) != nil else { return }
+                let kaydirma = self.kaydirmaGorunumu.contentView.bounds.origin
+                self.yenile(secili: self.acikNotURL)
+                // Belge yoksa geri koyma; liste kısaldıysa boşluğa taşma.
+                guard let belge = self.kaydirmaGorunumu.documentView else { return }
+                let enFazlaY = max(0, belge.frame.height - self.kaydirmaGorunumu.contentView.bounds.height)
+                let hedef = NSPoint(x: kaydirma.x, y: min(kaydirma.y, enFazlaY))
+                self.kaydirmaGorunumu.contentView.scroll(to: hedef)
+                self.kaydirmaGorunumu.reflectScrolledClipView(self.kaydirmaGorunumu.contentView)
+            }
+        }
     }
 
     func bekleyenGuncellemeleriUygula() {

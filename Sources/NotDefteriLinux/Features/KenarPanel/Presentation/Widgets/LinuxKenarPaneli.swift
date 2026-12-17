@@ -121,6 +121,7 @@ final class LinuxKenarPaneli {
     private let kok: Parca
     private let aramaAlani = gtk_search_entry_new()!
     private let liste: Parca
+    private let kaydirma = gtk_scrolled_window_new()!
     private var secim: OpaquePointer?
 
     private var tumKokDugumler: [AgacDugumu] = []
@@ -145,15 +146,45 @@ final class LinuxKenarPaneli {
         let dugumler: [AgacDugumu]
         let notlar: [URL]
         let sayfalar: [SayfaSecenegi]
+        let yapi: Set<[UInt8]>
+        let klasorler: [String]
+        let kokOkundu: Bool
     }
     // Kuyruk canlı GTK nesnesine erişmez; yeni ağaç yalnızca teslimde ana döngüye geçer.
-    private var bekleyenAgacSonucu: AgacSonucu?
+    // Sonuç saklanmaz: sürükleme/menü bitince bayrakla yeniden taranır.
+    private var bekleyenYenileme = false
+    private var uygulananYapi: Set<[UInt8]>?
+    private var acikIstekBekliyor = false
+    /// Tarama sürerken sessiz istekler geçersiz kılmak yerine tekrar ister.
+    private var taramaSuruyor = false
+    private var tekrarTara = false
+    private var kokURL: URL?
+    private var bilinenNotlar = Set<String>()
+    private var bilinenKlasorler = Set<String>()
+    private lazy var izleyici = NotlarIzleyici { [weak self] yollar in self?.izleyiciOlayi(yollar) }
+    private var izlemeYedekIptal: ZamanlayiciIptal?
+    /// Son 0,3 sn içinde yazılan açık notu bekleten tek zamanlayıcı ve hedefi.
+    private var esitlemeIptal: ZamanlayiciIptal?
+    private var bekleyenEsitlemeURL: URL?
+    var canliIzlemeVar: Bool { !izleyici.eksik }
     private lazy var agacYenileyici = ArkaPlanYenileyici<AgacIstegi, AgacSonucu>(is: { istek in
+        // Kök tarama öncesi ve sonrası okunabilmeli; yoksa boş ağaç uygulanmasın.
+        let kokOkundu = (try? FileManager.default.contentsOfDirectory(atPath: istek.kok.path)) != nil
         let dugumler = agaciYukle(istek.kok)
         let notlar = LinuxKenarPaneli.notlariDuzlestir(dugumler)
         let eskiler = Dictionary(istek.eskiSayfalar.map { ($0.url, $0) }, uniquingKeysWith: { ilk, _ in ilk })
         let sayfalar = notlar.map { eskiler[$0] ?? SayfaSecenegi(url: $0) }
-        return AgacSonucu(dugumler: dugumler, notlar: notlar, sayfalar: sayfalar)
+        var klasorler = [istek.kok.path]
+        func topla(_ dugumler: [AgacDugumu]) {
+            for dugum in dugumler {
+                if FileManager.default.fileExists(atPath: dugum.klasorURL.path) { klasorler.append(dugum.klasorURL.path) }
+                topla(dugum.cocuklar)
+            }
+        }
+        topla(dugumler)
+        let kokOkunduSonra = (try? FileManager.default.contentsOfDirectory(atPath: istek.kok.path)) != nil
+        return AgacSonucu(dugumler: dugumler, notlar: notlar, sayfalar: sayfalar,
+                          yapi: agacYapisi(dugumler), klasorler: klasorler, kokOkundu: kokOkundu && kokOkunduSonra)
     }, teslimiPlanla: { Platform.anaIsParcaciginda($0) })
     private let girdiKuyrugu = DispatchQueue(label: "NotDefteri.kayitGirdisi", qos: .userInitiated)
     /// Tek örnek: açılış temizliği ve çöp penceresi (LinuxCopKutusu) aynı kilidi paylaşır.
@@ -177,12 +208,15 @@ final class LinuxKenarPaneli {
         arayuzuKur()
         eylemleriKur()
         sayfaBaglantilari.sonAcilanlarDegisti = { [weak self] in self?.veriyiBildir() }
+        pencere.etkinlesti.append { [weak self] in self?.odaklaSessizYenile() }
         yenile()
     }
 
     deinit {
         agacYenileyici.invalidate()
         aramaIptal?()
+        izlemeYedekIptal?()
+        esitlemeIptal?()
     }
 
     /// Editör bir notu açınca ağacı yeniden kurmadan yalnızca açık sayfayı vurgular.
@@ -212,7 +246,7 @@ final class LinuxKenarPaneli {
                 guard let self, self.tumNotlar.contains(url) else { return }
                 if let simdiki = self.icerikOnbellek[url], simdiki.tarih > girdi.tarih { return }
                 self.icerikOnbellek[url] = girdi
-                if self.aramaFiltresiEtkin { self.filtreUygula() }
+                if self.aramaFiltresiEtkin, self.filtreYapisiDegistiMi() { self.filtreUygula() }
                 self.veriyiBildir()
             }
         }
@@ -221,24 +255,101 @@ final class LinuxKenarPaneli {
     /// Ağacı diskten yeniden kurar.
     /// Son tam taramanın zamanı; Ana Sayfa açılışta hemen ardından ikinci kez taramasın.
     private(set) var sonYenileme = Date.distantPast
+    /// Sessiz yolun modeli yeniden kurup kurmadığını doğrulamak için kurulum sayacı.
+    private(set) var modelKurulumSayisi = 0
 
     func yenile(secili: URL? = nil) {
         if let secili { acikNotURL = secili }
         sonYenileme = Date()
+        acikIstekBekliyor = true
         // Devam eden eski içerik taraması yeni ağaç beklenirken teslim edilmesin.
         onbellekNesli += 1
-        bekleyenAgacSonucu = nil
-        agacYenileyici.iste(AgacIstegi(kok: notlarKlasoru(), eskiSayfalar: sayfaBaglantilari.sayfalar)) { [weak self] sonuc in
+        agacIste(notlarKlasoru())
+    }
+
+    /// Yapı aynıysa listeyi kurmadan yalnızca önbelleği tazeler; son açık taramanın zamanı değişmez.
+    func sessizYenile() {
+        // Süren tarama geçersiz kılınmaz; teslimde tek seferlik tekrar istenir.
+        guard !taramaSuruyor else { tekrarTara = true; return }
+        // Kök yeniden kurulmaz: geçici yoklukta boş klasör açmak listeyi boşaltırdı.
+        agacIste(kokURL ?? notlarKlasoru())
+    }
+
+    private func agacIste(_ kok: URL) {
+        kokURL = kok
+        taramaSuruyor = true
+        tekrarTara = false
+        agacYenileyici.iste(AgacIstegi(kok: kok, eskiSayfalar: sayfaBaglantilari.sayfalar)) { [weak self] sonuc in
             guard let self else { return }
+            self.taramaSuruyor = false
+            let tekrar = self.tekrarTara
+            self.tekrarTara = false
             self.agacSonucunuUygula(sonuc)
+            if tekrar { self.sessizYenile() }
+        }
+    }
+
+    /// Sürükleme/menü bitince bekleyen yenileme bayrağı temizlenip yeniden taranır.
+    private func bekleyenYenilemeyiCalistir() {
+        guard bekleyenYenileme else { return }
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self, self.bekleyenYenileme else { return }
+            self.bekleyenYenileme = false
+            self.sessizYenile()
+        }
+    }
+
+    private func odaklaSessizYenile() {
+        // Açılışta çift tarama olmasın diye son açık taramaya yakın odak dönüşleri atlanır.
+        guard Date().timeIntervalSince(sonYenileme) >= 2 else {
+            // Yedek bekliyorsa dokunma; beklemiyorsa ve eksikse zinciri kur.
+            if izlemeYedekIptal == nil, izleyici.eksik { izlemeYedeginiKur() }
+            return
+        }
+        sessizYenile()
+    }
+
+    /// Canlı izleme eksikse ya da zorlanırsa 10 sn sonra tek seferlik sessiz yenileme planlar.
+    private func izlemeYedeginiKur(zorla: Bool = false) {
+        izlemeYedekIptal?()
+        izlemeYedekIptal = nil
+        guard zorla || izleyici.eksik else { return }
+        izlemeYedekIptal = Platform.zamanlayici(10) { [weak self] in
+            guard let self else { return }
+            self.izlemeYedekIptal = nil
+            // Pencere etkin değilse odak dönüşündeki tarama zinciri yeniden kurar.
+            guard let pencere = self.pencere, gtk_window_is_active(nd_window(pencere.pencere)) != 0 else { return }
+            self.sessizYenile()
+            self.pencere?.editor?.diskleEsitle()
         }
     }
 
     private func agacSonucunuUygula(_ sonuc: AgacSonucu) {
+        // Kök geçici yoksa sonuç atılır; liste ve sık kullanılanlar kalıcı silinmesin.
+        guard sonuc.kokOkundu else {
+            izlemeYedeginiKur(zorla: true)
+            return
+        }
+        if izleyici.izle(sonuc.klasorler) { sessizYenile() }
+        izlemeYedeginiKur()
         // Kullanıcı tarama sürerken sürükleme başlatmış olabilir; GTK satırlarını
-        // aktif sürüklemenin altından kaldırma. İptal/bitişte son sonuç teslim edilir.
-        guard surukleme == nil else { bekleyenAgacSonucu = sonuc; return }
-        bekleyenAgacSonucu = nil
+        // aktif sürüklemenin altından kaldırma. İptal/bitişte yeniden taranır.
+        guard surukleme == nil else { bekleyenYenileme = true; return }
+        let acikIstek = acikIstekBekliyor
+        // Sessiz sonuç açık sağ tık menüsünün altında listeyi kurmaz; kapanınca yeniden taranır.
+        if !acikIstek, acikMenu != nil { bekleyenYenileme = true; return }
+        acikIstekBekliyor = false
+        bekleyenYenileme = false
+        if let ilk = sonuc.klasorler.first { kokURL = URL(fileURLWithPath: ilk, isDirectory: true) }
+        bilinenKumeleriniHazirla(sonuc)
+        if !acikIstek, uygulananYapi == sonuc.yapi {
+            onbellegiTazele(sessiz: true)
+            return
+        }
+        uygulananYapi = sonuc.yapi
+        // Sessiz yapı değişiminde kaydırma ve liste odağı korunur; açık istek bugünkü gibi kurar.
+        let dikeyKaydirma = acikIstek ? nil : dikeyKaydirmaDegeri()
+        let odakListede = !acikIstek && odakListedeMi()
         tumKokDugumler = sonuc.dugumler
         tumNotlar = sonuc.notlar
         if sonuc.sayfalar != sayfaBaglantilari.sayfalar { sayfaBaglantilari.guncelle(sonuc.sayfalar) }
@@ -246,10 +357,88 @@ final class LinuxKenarPaneli {
         sayfaBaglantilari.olmayanSonAcilanlariDusur()
         let mevcut = Set(sonuc.notlar)
         icerikOnbellek = icerikOnbellek.filter { mevcut.contains($0.key) }
-        onbellegiTazele()
+        onbellegiTazele(sessiz: !acikIstek)
         // İstek sürerken açılan notun mevcut seçimini kullan.
         filtreUygula()
         veriyiBildir()
+        guard !acikIstek else { return }
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self else { return }
+            if odakListede { gtk_widget_grab_focus(self.liste) }
+            if let dikeyKaydirma, let ayar = gtk_scrolled_window_get_vadjustment(OpaquePointer(ham(self.kaydirma))) {
+                gtk_adjustment_set_value(ayar, dikeyKaydirma)
+            }
+        }
+    }
+
+    private func bilinenKumeleriniHazirla(_ sonuc: AgacSonucu) {
+        bilinenNotlar = Set(sonuc.notlar.map(\.path))
+        var klasorler = Set(sonuc.klasorler)
+        func topla(_ dugumler: [AgacDugumu]) {
+            for dugum in dugumler {
+                klasorler.insert(dugum.klasorURL.path)
+                topla(dugum.cocuklar)
+            }
+        }
+        topla(sonuc.dugumler)
+        bilinenKlasorler = klasorler
+    }
+
+    private func dikeyKaydirmaDegeri() -> Double? {
+        guard let ayar = gtk_scrolled_window_get_vadjustment(OpaquePointer(ham(kaydirma))) else { return nil }
+        return gtk_adjustment_get_value(ayar)
+    }
+
+    private func odakListedeMi() -> Bool {
+        guard let pencere, let odak = gtk_window_get_focus(nd_window(pencere.pencere)) else { return false }
+        return odak == liste || gtk_widget_is_ancestor(odak, liste) != 0
+    }
+
+    private func izleyiciOlayi(_ yollar: Set<String>) {
+        let duzenliYollar = Set(yollar.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        var yapiVar = false
+        var icerikVar = false
+        for yol in duzenliYollar {
+            switch agacOlayi(URL(fileURLWithPath: yol), bilinenNotlar: bilinenNotlar, bilinenKlasorler: bilinenKlasorler) {
+            case .yapi: yapiVar = true
+            case .icerik: icerikVar = true
+            case .yok: break
+            }
+        }
+        if yapiVar { sessizYenile() }
+        // Açık not silinip yeniden oluşturulsa da olay yapı sayılabilir; dosya varsa eşitlenir.
+        if let acikURL = pencere?.editor?.acikURL,
+           duzenliYollar.contains(acikURL.standardizedFileURL.path),
+           FileManager.default.fileExists(atPath: acikURL.path) {
+            acikNotuEsitle(acikURL)
+        }
+        if icerikVar, !yapiVar { onbellegiTazele(sessiz: true) }
+    }
+
+    /// Dosya çok yeniyse dış program hâlâ yazıyor olabilir: yarım metin yüklenmesin.
+    /// En çok 5 kez 0,4 sn sonra yeniden bakılır; sonra yine de eşitlenir.
+    private func acikNotuEsitle(_ url: URL, tekrar: Int = 0) {
+        guard pencere?.editor?.acikURL == url else { return }
+        let cokYeni = Date().timeIntervalSince(degistirilmeTarihi(URL(fileURLWithPath: url.path))) < 0.3
+        if cokYeni, tekrar < 5 {
+            // Aynı not için bekleyen varsa o yeniden bakacak; tek zamanlayıcı kalır.
+            if esitlemeIptal != nil, bekleyenEsitlemeURL == url { return }
+            esitlemeIptal?()
+            bekleyenEsitlemeURL = url
+            esitlemeIptal = Platform.zamanlayici(0.4) { [weak self] in
+                guard let self else { return }
+                self.esitlemeIptal = nil
+                self.bekleyenEsitlemeURL = nil
+                // O arada başka not açıldıysa bu eşitleme vazgeçilir.
+                guard self.pencere?.editor?.acikURL == url else { return }
+                self.acikNotuEsitle(url, tekrar: tekrar + 1)
+            }
+            return
+        }
+        esitlemeIptal?()
+        esitlemeIptal = nil
+        bekleyenEsitlemeURL = nil
+        pencere?.editor?.diskleEsitle()
     }
 
     private func veriyiBildir() {
@@ -312,7 +501,6 @@ final class LinuxKenarPaneli {
             return self.birakmaPlani(kaynak, x, y) != nil
         }, birak: { [weak self] deger, x, y in self?.agacaBirak(deger, x, y) ?? false })
 
-        let kaydirma = gtk_scrolled_window_new()!
         gtk_scrolled_window_set_policy(OpaquePointer(ham(kaydirma)), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
         gtk_scrolled_window_set_child(OpaquePointer(ham(kaydirma)), liste)
         gtk_widget_set_vexpand(kaydirma, 1)
@@ -463,6 +651,10 @@ final class LinuxKenarPaneli {
     }
 
     private func modeliKur() {
+        modelKurulumSayisi += 1
+        // Eski model bırakılırken eski satırların kapanma sinyali açık dalı kayıttan silmesin.
+        dalGeriYukleniyor = true
+        defer { dalGeriYukleniyor = false }
         menuyuKapat()
         dugumler = [:]
         haritayiKur(gorunenKok)
@@ -472,14 +664,12 @@ final class LinuxKenarPaneli {
                                                  cocukModeliUret, Unmanaged.passRetained(tutucu).toOpaque(),
                                                  tutucuyuYokEt) else { return }
         if !aramaFiltresiEtkin {
-            dalGeriYukleniyor = true
             var sira: guint = 0
             while let satir = gtk_tree_list_model_get_child_row(agac, sira) {
                 dalGeriYukle(satir)
                 g_object_unref(ham(satir))
                 sira += 1
             }
-            dalGeriYukleniyor = false
         }
         let yeniSecim = gtk_single_selection_new(agac)!
         gtk_single_selection_set_autoselect(yeniSecim, 0)
@@ -598,8 +788,16 @@ final class LinuxKenarPaneli {
         dizi.flatMap { ($0.icerikURL.map { [$0] } ?? []) + notlariDuzlestir($0.cocuklar) }
     }
 
+    /// Süzülmüş ağacın yapısı değiştiyse filtre yeniden kurulmalıdır; içerik değişimi tek başına yetmez.
+    private func filtreYapisiDegistiMi() -> Bool {
+        let sorgu = aramaIcinSadelestir(aramaMetni().trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !sorgu.isEmpty else { return true }
+        return agacYapisi(suzulmusAgac(tumKokDugumler, sorgu: sorgu)) != agacYapisi(gorunenKok)
+    }
+
     /// Arka planda yalnızca tarihi değişen notlar okunur; sonuç ana döngüde nesil kontrolüyle uygulanır.
-    private func onbellegiTazele() {
+    /// Sessizken aynı anahtar/tarih sonucu ne bildirilir ne de model yeniden kurulur.
+    private func onbellegiTazele(sessiz: Bool = false) {
         onbellekNesli += 1
         let nesil = onbellekNesli, notlar = tumNotlar, eski = icerikOnbellek
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -619,9 +817,18 @@ final class LinuxKenarPaneli {
                 for (url, girdi) in self.icerikOnbellek where (yeni[url]?.tarih).map({ $0 < girdi.tarih }) ?? false {
                     yeni[url] = girdi
                 }
+                let ayniMi = sessiz && yeni.count == self.icerikOnbellek.count
+                    && yeni.allSatisfy { self.icerikOnbellek[$0.key]?.tarih == $0.value.tarih }
                 self.icerikOnbellek = yeni
+                if ayniMi { return }
                 self.veriyiBildir()
-                if self.aramaFiltresiEtkin { self.filtreUygula() }
+                if self.aramaFiltresiEtkin {
+                    if sessiz {
+                        if self.filtreYapisiDegistiMi() { self.filtreUygula() }
+                    } else {
+                        self.filtreUygula()
+                    }
+                }
             }
         }
     }
@@ -672,6 +879,8 @@ final class LinuxKenarPaneli {
         acikMenu = nil
         gtk_popover_popdown(GtkKoprusu.gtkIsaretci(ham(menu)))
         gtk_widget_unparent(menu)
+        // Bekleyen yenileme sonraki döngüde yeniden taranır; modeliKur içinden çağrıldıysa temizlenmiştir.
+        bekleyenYenilemeyiCalistir()
     }
 
     // MARK: Son açılanlar (macOS KenarPaneli+KisaYollar)
@@ -746,10 +955,7 @@ final class LinuxKenarPaneli {
                Tutucu<() -> Void> { [weak self] in
                    self?.surukleme = nil
                    self?.tasimaOnbellegi = nil
-                   Platform.anaIsParcaciginda { [weak self] in
-                       guard let self, let sonuc = self.bekleyenAgacSonucu else { return }
-                       self.agacSonucunuUygula(sonuc)
-                   }
+                   self?.bekleyenYenilemeyiCalistir()
                })
         gtk_widget_add_controller(widget, kaynak)
     }

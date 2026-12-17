@@ -85,6 +85,8 @@ final class KenarPaneli: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     var programatikSecimYapiliyor = false
     /// `yenile()` içindeyken tekrar çağrılmasını engeller (iç içe reloadData).
     var yenilemeSuruyor = false
+    var disDenetimSuruyor = false
+    var kokURL: URL?
     /// Adı yerinde düzenlenen düğüm (çift tıklama ile açılır).
     var duzenlenenDugum: AgacDugumu?
     var adDuzenlemesiIptal = false
