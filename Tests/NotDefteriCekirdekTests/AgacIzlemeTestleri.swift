@@ -64,7 +64,13 @@ final class AgacIzlemeTestleri: GeciciKokTestCase {
         let nfd = "Cafe\u{0301}"
         // String karşılaştırması kanonik eşdeğerliği gizler; baytlar farklıdır.
         XCTAssertEqual(nfc, nfd)
+        #if os(Linux)
+        // Linux'ta iki yazılış iki ayrı dosyadır; ad değişimi yapı değişimi sayılmalı.
         XCTAssertNotEqual(agacYapisi([dugumKur(nfc)]), agacYapisi([dugumKur(nfd)]))
+        #else
+        // macOS'ta URL yolu dosya sistemi biçimine (NFD) çevirir; APFS ikisini aynı dosya sayar.
+        XCTAssertEqual(agacYapisi([dugumKur(nfc)]), agacYapisi([dugumKur(nfd)]))
+        #endif
     }
 
     // MARK: agacOlayi
