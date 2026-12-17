@@ -664,6 +664,9 @@ final class LinuxEditor {
         degisiklikKancalariniBildir()
     }
 
+    /// Katlama oku için Linux sol boşluğunun alt sınırı (ok 18 px + 4 px aralık + bölücü payı).
+    private let kLinuxEnAzKenar: Double = 40
+
     /// Okunur genişlik Mac ile aynı sabitlerden: en az `kEditorYanPayi` pay, en çok `kEnGenisMetin`
     /// satır, ortalanmış. Eski `genislik: tam` satırı korunur ama etkisizdir.
     private func kenarlariAyarla() {
@@ -672,7 +675,9 @@ final class LinuxEditor {
         let yanPay = min(Double(kEditorYanPayi), max(0, (genislik - Double(kEditorYanPayi)) / 2))
         let kullanilabilir = max(1, genislik - yanPay * 2)
         let kap = min(Double(kEnGenisMetin), kullanilabilir)
-        let kenar = Int32(max(0, (genislik - kap) / 2))
+        // Linux'ta sol boşluk katlama okunu taşır; kenar paneli bölücüsünün tutma alanı editöre
+        // ~15 px taşar ve 24 px payda okun tıklamasını yutuyordu. En az kLinuxEnAzKenar bırakılır.
+        let kenar = Int32(max(min(kLinuxEnAzKenar, genislik / 4), (genislik - kap) / 2))
         guard kenar != gtk_text_view_get_left_margin(gorunum) else { return }
         gtk_text_view_set_left_margin(gorunum, kenar)
         gtk_text_view_set_right_margin(gorunum, kenar)

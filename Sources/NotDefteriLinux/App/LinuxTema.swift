@@ -101,11 +101,13 @@ final class LinuxTema {
         /* Editör: tema metni, macOS (aqua) seçim rengi. */
         .notdefteri .nd-editor, .notdefteri .nd-editor textview, .notdefteri .nd-editor textview text { background-color: @nd-zemin; color: @nd-metin; caret-color: @nd-metin; }
         .notdefteri textview text selection { background-color: @nd-metin-secimi; color: @nd-metin; }
-        /* Kod bloğu şeridi: çerçevenin üst kenarına oturan küçük etiket + Kopyala (macOS ile aynı ölçü). */
-        .notdefteri .nd-kod-araci { background-color: @nd-zemin; border-radius: 4px; padding: 0 2px 0 6px; min-height: 0; }
-        .notdefteri .nd-kod-araci label { font-family: monospace; font-size: 9.5px; color: alpha(@nd-metin, 0.55); opacity: 1; }
-        .notdefteri .nd-kod-araci button { background-image: none; background-color: transparent; box-shadow: none; border: none; min-height: 0; min-width: 0; padding: 0 4px; font-size: 10px; font-weight: 500; color: alpha(@nd-metin, 0.7); }
-        .notdefteri .nd-kod-araci button:hover { background-color: alpha(@nd-metin, 0.07); }
+        /* Kod bloğu Kopyala: kutunun içinde sağ üstte yalnız simge; fare kutunun üstündeyken görünür. */
+        .notdefteri .nd-kod-araci { background-color: @nd-zemin; border: 1px solid alpha(@nd-metin, 0.14); border-radius: 6px; padding: 0; min-height: 0; }
+        .notdefteri .nd-kod-araci button { background-image: none; background-color: transparent; box-shadow: none; border: none; border-radius: 5px; min-height: 0; min-width: 0; padding: 3px; color: alpha(@nd-metin, 0.6); -gtk-icon-size: 14px; }
+        .notdefteri .nd-kod-araci button:hover { background-color: alpha(@nd-metin, 0.07); color: @nd-metin; }
+        /* Başlık katlama oku: kutusuz, tamamen sol boşlukta, başlık satırının ortasında. */
+        .notdefteri .nd-katlama-oku { background-image: none; background-color: transparent; box-shadow: none; border: none; border-radius: 4px; min-height: 0; min-width: 0; padding: 2px; color: alpha(@nd-metin, 0.45); -gtk-icon-size: 14px; }
+        .notdefteri .nd-katlama-oku:hover { background-color: alpha(@nd-metin, 0.07); color: @nd-metin; }
 
         /* İçindekiler: macOS IcindekilerPaneli — tema metni farklı opaklıklarda. */
         .notdefteri .nd-icindekiler { border-radius: 8px; }
