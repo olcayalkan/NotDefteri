@@ -35,6 +35,7 @@ Bağımlılık yönü: `Uygulama → Pencere → KenarPanel → Gorunum → Ceki
 | `Sablonlar.swift` | 26 | Toplantı, günlük ve proje Markdown şablonları; yerel tarihli günlük sayfa adı |
 | `Favoriler.swift` | 66 | AppKit’siz sıralı favoriler: göreli yol kaydı, ekle/çıkar/taşı/yolGuncelle ve olmayan dosyaları düşürme |
 | `SayfaAgaci.swift` | 445 | `AgacDugumu`, `agaciYukle()`, sayfa taşıma/adlandırma; kardeş sırası `siraUygula()` ile; `SayfaUstbilgisi`, `sayfaUstbilgisiniAyir()`, `ikon:`/`kapak:` satırları bilinmeyen anahtar olarak korunur, `sayfaYolu()`; `klasoruTara()` klasör başına tek listeleme (sayfa mı, tarih, .sira.json aynı listeden) |
+| `AgacIzleme.swift` | 38 | Dış değişiklik izleme yardımcıları: `agacYapisi()` ağacın sırasız bayt özeti (otomatik kayıt listeyi yeniden kurmasın diye), `agacOlayi()` izleyici yolunu `yok`/`icerik`/`yapi` olarak sınıflar (gizli dosya, `ekler`, görseller yok sayılır) |
 | `SayfaSirasi.swift` | 87 | Klasör başına gizli `.sira.json` (`sabitler`/`sira` ad listeleri): okuma, `siraUygula()`, doğrulamalı atomik yazma, yeniden adlandırma/taşıma/silmede ad güncelleme |
 | `NotKaydedici.swift` | 111 | **Kayıt mantığı** — yazma kararı, disk yazımı, otomatik kayıt zamanlayıcısı. AppKit'siz, test edilebilir |
 | `CopKutusu.swift` | 203 | Uygulama içi `.cop` deposu: metadata, iki düzen için geri alınabilir taşıma, çakışmada köke geri yükleme, yol doğrulamalı kalıcı silme ve 30 günlük temizlik |

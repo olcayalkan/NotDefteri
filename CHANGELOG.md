@@ -36,6 +36,7 @@ and this project adheres to
 - Linux: pasting large HTML or Markdown no longer freezes the window during conversion; the paste is dropped with a bell if the note, selection or text changes meanwhile.
 - Linux: selecting a large version in page history no longer freezes the window; the preview loads in the background.
 - macOS and Linux: a note changed by another program while it is open is no longer overwritten silently. Without unsaved edits the note reloads from disk; with unsaved edits the outside version is first stored in the page history, then your version is saved and a notice is shown. If the outside version cannot be read or stored, nothing is overwritten and a save error is shown.
+- Pages added, deleted or renamed by another program now appear in the sidebar without restarting: on Linux while the window stays focused (folder watching, plus a check when the window regains focus), and on macOS when the window comes to the front. The selection, open branches, search text and scroll position are kept.
 
 ### Added
 
