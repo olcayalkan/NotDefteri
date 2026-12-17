@@ -35,6 +35,7 @@ and this project adheres to
 - Linux: typing in a long code block or callout no longer re-tags the whole block on every key press; box edges also stay correct when a block is split or its last line is deleted.
 - Linux: pasting large HTML or Markdown no longer freezes the window during conversion; the paste is dropped with a bell if the note, selection or text changes meanwhile.
 - Linux: selecting a large version in page history no longer freezes the window; the preview loads in the background.
+- macOS and Linux: a note changed by another program while it is open is no longer overwritten silently. Without unsaved edits the note reloads from disk; with unsaved edits the outside version is first stored in the page history, then your version is saved and a notice is shown. If the outside version cannot be read or stored, nothing is overwritten and a save error is shown.
 
 ### Added
 

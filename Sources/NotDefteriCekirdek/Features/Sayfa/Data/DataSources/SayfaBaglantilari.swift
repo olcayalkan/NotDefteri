@@ -227,8 +227,7 @@ package final class SayfaBaglantilari {
             do {
                 try notlarYolunuDogrula(url, kok: kok)
                 let metin = try String(contentsOf: url, encoding: .utf8)
-                let sayfa = sayfaUstbilgisiniAyir(metin)
-                let yeni = sayfa.bilgi.kaynak + sayfaBaglariniDegistir(sayfa.govde, hedefler: hedefler)
+                let yeni = baglariDegistirilmisMetin(metin, hedefler: hedefler)
                 if yeni != metin {
                     try notlarYolunuDogrula(url, kok: kok)
                     try yeni.write(to: url, atomically: true, encoding: .utf8)
@@ -278,6 +277,12 @@ private func bulanikPuan(_ metin: String, sorgu: String) -> Int? {
         else { bosluk += 1 }
     }
     return nil
+}
+
+/// Üstbilgi korunarak gövdedeki bağlar değiştirilir; diskte yeniden yazan ile bekleyeni hesaplayan aynı dönüşümü kullanır.
+package func baglariDegistirilmisMetin(_ metin: String, hedefler: [String: String]) -> String {
+    let sayfa = sayfaUstbilgisiniAyir(metin)
+    return sayfa.bilgi.kaynak + sayfaBaglariniDegistir(sayfa.govde, hedefler: hedefler)
 }
 
 package func sayfaBaglariniDegistir(_ metin: String, hedefler: [String: String]) -> String {

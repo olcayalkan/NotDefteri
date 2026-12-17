@@ -10,14 +10,21 @@ package final class NotKaydedici {
     package enum Sonuc: Equatable {
         /// Dosya diske yazıldı.
         case yazildi
+        /// Dış sürüm geçmişe yedeklenip bizim sürüm yazıldı (yalnızca SayfayiKaydet üretir).
+        case yazildiDisSurumGecmiste
         /// Aynı içerik zaten diskte; yazmaya gerek yoktu.
         case gerekmedi
+        /// Disk dışarıda değişmiş; hiçbir şey yazılmadı, durum değişmedi. Değer diskteki metindir.
+        case disaridaDegismis(String)
         /// Yazma başarısız. Durum güncellenmedi, yeniden denenebilir.
         case basarisiz(String)
     }
 
     /// Diske en son yazılan metin. Aynı içeriği tekrar yazmamak için tutulur.
     package private(set) var sonYazilanIcerik: String?
+
+    /// Son sürümü bu kaydedici mi yazdı? Dış değişiklikte yedek gerekip gerekmediğini belirler.
+    package private(set) var kendiYazdigiMi = false
 
     /// Kaydedilmemiş değişiklik var mı?
     package private(set) var duzenlendiMi = false
@@ -40,7 +47,18 @@ package final class NotKaydedici {
     package func sifirla(sonYazilan: String?) {
         sonYazilanIcerik = sonYazilan
         duzenlendiMi = false
+        kendiYazdigiMi = false
         bekleyeniIptalEt()
+    }
+
+    /// Uygulama bağları diskte kendisi yeniden yazdıysa bilinen sürümü ona eşitler.
+    /// Disk beklenenle bayt bayt aynı değilse hiçbir şey değişmez.
+    package func bagYaziminiBenimse(_ hedefler: [String: String], url: URL) {
+        guard let son = sonYazilanIcerik else { return }
+        let beklenen = baglariDegistirilmisMetin(son, hedefler: hedefler)
+        if DiskDurumu.bak(url, sonBilinen: beklenen) == .ayni {
+            sonYazilanIcerik = beklenen
+        }
     }
 
     package func degisiklikIsaretle() {
@@ -69,10 +87,27 @@ package final class NotKaydedici {
     /// Başarısızlıkta `sonYazilanIcerik` ve `duzenlendiMi` **değişmez**;
     /// aksi hâlde not kaydedilmediği hâlde "kaydedildi" sayılıyor, sonraki
     /// otomatik kayıtlar da atlıyordu.
-    package func yaz(metin: String, url: URL, mevcutURL: URL?) -> Sonuc {
+    package func yaz(metin: String, url: URL, mevcutURL: URL?, yedeklenenDisSurum: String? = nil) -> Sonuc {
         guard yazmakGerekli(metin: metin, url: url, mevcutURL: mevcutURL) else {
             duzenlendiMi = false
             return .gerekmedi
+        }
+        // Aynı dosyada dış değişiklik varsa ezmeden önce çağırana bildirilir.
+        if url == mevcutURL, let son = sonYazilanIcerik {
+            switch DiskDurumu.bak(url, sonBilinen: son) {
+            case .ayni, .yok:
+                break
+            case .okunamadi(let neden):
+                return .basarisiz("Dosya okunamadığı için üzerine yazılmadı: \(neden)")
+            case .degisti(let dis):
+                if dis.utf8.elementsEqual(metin.utf8) {
+                    sonYazilanIcerik = dis
+                    duzenlendiMi = false
+                    return .gerekmedi
+                }
+                let yedekMi = yedeklenenDisSurum.map { dis.utf8.elementsEqual($0.utf8) } ?? false
+                if !yedekMi { return .disaridaDegismis(dis) }
+            }
         }
         do {
             // Sayfa klasörü henüz yoksa (yeni sayfa) oluşturulur.
@@ -84,6 +119,7 @@ package final class NotKaydedici {
         }
         sonYazilanIcerik = metin
         duzenlendiMi = false
+        kendiYazdigiMi = true
         bekleyeniIptalEt()
         return .yazildi
     }

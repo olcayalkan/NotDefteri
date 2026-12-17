@@ -135,6 +135,10 @@ final class LinuxEditor {
     private var bekleyenIslemler: [BekleyenIslem] = []
     private var sonKayitHatasi: String?
     private var bekleyenKayitHatasi: (url: URL, neden: String)?
+    /// Gösterilmemiş dış değişiklik bildirimleri; başka not açmak listeyi silmez.
+    private var bekleyenCakismalar: [URL] = []
+    private var cakismaDiyaloguAcik = false
+    private var kapanirkenBildirimBekliyor = false
     var notSecimiBildir: ((URL?) -> Void)?
     var tusOncesi: [(_ keyval: UInt32, _ durum: UInt32) -> Bool] = []
     /// Yapısal hücre düzenleyicileri sıradan tampon değişikliğini sahiplenebilir.
@@ -162,6 +166,9 @@ final class LinuxEditor {
     var kaydedilmemisDegisiklikVar: Bool { kaydedici.duzenlendiMi }
     private(set) var editorEtkin = false
     private(set) var nesil: UInt = 0
+    /// Belgenin diskten kaçıncı yüklenişi. Aynı not yeniden yüklenince de artar; eski belgenin
+    /// konumlarını tutan eklentiler (geri alma geçmişi, katlama) bununla sıfırlanır.
+    private(set) var yuklemeSayisi: UInt = 0
     var durumDegisti: [() -> Void] = []
     var temaDegisti: [() -> Void] = []
     /// Tek geri alma geçmişi LinuxGorseller'dadır (metin, görsel ve üstbilgi adımları); tuş, menü ve düğmeler buradan geçer.
@@ -288,6 +295,8 @@ final class LinuxEditor {
 
         cBagla(UnsafeMutableRawPointer(pencere.pencere), "close-request",
                unsafeBitCast(kapanisIstendiC, to: GCallback.self), self)
+        // Pencere etkinleşince dış değişiklik denetlenir; pencere tarafı ana döngüye erteler.
+        pencere.etkinlesti.append { [weak self] in self?.diskleEsitle() }
         menuleriKaydet(pencere)
     }
 
@@ -372,10 +381,14 @@ final class LinuxEditor {
     /// ana sayfadan yapılacak tamamlanınca dosya değiştiğinde. Önce tampon kaydedilir.
     func notuAc(_ url: URL, yenidenYukle: Bool = false, tamam: @escaping (Bool) -> Void) {
         guard !diyalogAcik else { notSecimiBildir?(mevcutURL); tamam(false); return }
-        if url == mevcutURL, editorEtkin, !yenidenYukle { notSecimiBildir?(url); tamam(true); return }
+        if url == mevcutURL, editorEtkin, !yenidenYukle {
+            diskleEsitle()
+            notSecimiBildir?(url); tamam(true); return
+        }
         islemOncesi({ [weak self] in
             guard let self else { tamam(false); return }
             if url == self.mevcutURL, !yenidenYukle {
+                self.diskleEsitle()
                 self.pencere?.icerigiGoster(anaSayfa: false)
                 self.notSecimiBildir?(url)
                 tamam(true)
@@ -417,8 +430,8 @@ final class LinuxEditor {
     }
 
     @discardableResult
-    private func ac(_ url: URL) -> Bool {
-        defer { notSecimiBildir?(mevcutURL) }
+    private func ac(_ url: URL, sessiz: Bool = false) -> Bool {
+        defer { if !sessiz { notSecimiBildir?(mevcutURL) } }
         let sayfa: Sayfa
         do {
             try notlarYolunuDogrula(url)
@@ -439,21 +452,43 @@ final class LinuxEditor {
         imlecIzlenmiyor = false
         yazimOnceligi = nil
         mevcutURL = url
-        otomatikAdlandir = false
+        yuklemeSayisi &+= 1
+        if !sessiz { otomatikAdlandir = false }
         kaydedici.sifirla(sonYazilan: icerik)
         kayitHatasiBildirildi = false
         bekleyenKayitHatasi = nil
         sonKayitHatasi = nil
         nesil &+= 1
         editorEtkin = !anaSayfaAcik
-        pencere?.icerigiGoster(anaSayfa: false)
+        if !sessiz { pencere?.icerigiGoster(anaSayfa: false) }
         gtk_text_view_set_editable(gorunum, editorEtkin ? 1 : 0)
-        gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(kaydirma)), 0)
-        pencere?.basligiAyarla(sayfaYolu(url))
+        if !sessiz { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(kaydirma)), 0) }
+        if !sessiz || !anaSayfaAcik { pencere?.basligiAyarla(sayfaYolu(url)) }
         kenarlariAyarla()
         for kanca in notAcildi { kanca(url, icerik) }
         durumuBildir()
         return true
+    }
+
+    /// Disk dışarıda değiştiyse ve kaydedilmemiş değişiklik yoksa sessizce yeniden yükler.
+    /// Diğer sonuçlarda bir şey yapılmaz; silinen not yeniden oluşturulmaz.
+    func diskleEsitle() {
+        guard let url = mevcutURL, !yokEdildi else { return }
+        guard BagimlilikKonteyneri.paylasilan.disDegisikligiDenetle(.init(url: url, kaydedici: kaydedici)) == .yenidenYukle else { return }
+        let eskiImlec = secim.location
+        let eskiKaydirma = gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(kaydirma)))
+        guard ac(url, sessiz: true) else { return }
+        imlecIzlenmiyor = true
+        // Yeni metinde aynı konum bir emojinin ortasına düşebilir; karakter başına çekilir.
+        var imlec = min(eskiImlec, anlamsalBelge.length)
+        if imlec < anlamsalBelge.length { imlec = ns.rangeOfComposedCharacterSequence(at: imlec).location }
+        LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: imlec, length: 0))
+        imlecIzlenmiyor = false
+        // Kaydırma yerleşim bitince geri konur; arada başka not açıldıysa dokunulmaz.
+        Platform.anaIsParcaciginda { [weak self] in
+            guard let self, self.mevcutURL == url, !self.yokEdildi else { return }
+            gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(self.kaydirma)), eskiKaydirma)
+        }
     }
 
     func simdiKaydet() -> Bool {
@@ -518,7 +553,8 @@ final class LinuxEditor {
 
     /// Gizli tampon da güncellenir; kullanıcının seçim/undo ve kaydedilmemiş gövdesi korunur.
     func baglariYenidenYaz(_ hedefler: [String: String]) {
-        guard mevcutURL != nil, !hedefler.isEmpty else { return }
+        guard let url = mevcutURL, !hedefler.isEmpty else { return }
+        kaydedici.bagYaziminiBenimse(hedefler, url: url)
         Platform.anaIsParcaciginda { [weak self] in
             guard let self, self.mevcutURL != nil else { return }
             // Bekleyen aralık yoktur; dönüşüm o andaki açık/gizli belgeden yeniden hesaplanır.
@@ -558,6 +594,7 @@ final class LinuxEditor {
     }
 
     private func bagYaziminiUygula(_ hedefler: [String: String]) {
+        diskleEsitle()
         var degisimler: [(NSRange, String)] = []
         for bag in sayfaBaglariniBul(anlamsalBelge.string) {
             guard let hedef = hedefler[bag.hedef.trimmingCharacters(in: .whitespaces)] else { continue }
@@ -656,6 +693,7 @@ final class LinuxEditor {
 
     private func kaydetKomutu() {
         guard let url = mevcutURL else { return }
+        diskleEsitle()
         if kaydet(url, bildir: true) == nil { otomatikAdiUygula() }
     }
 
@@ -705,8 +743,49 @@ final class LinuxEditor {
             for kanca in kayitSonrasi { kanca(url, metin) }
             durumuBildir()
             return .yazildi
+        case .yazildiDisSurumGecmiste:
+            kayitHatasiBildirildi = false
+            bekleyenKayitHatasi = nil
+            for kanca in kayitSonrasi { kanca(url, metin) }
+            durumuBildir()
+            cakismaBildir(url)
+            return .yazildi
+        case .disaridaDegismis:
+            return .hata(kayitHatasi("Dosya dışarıda değiştiği için üzerine yazılmadı.", url: url, bildir: bildir))
         case .basarisiz(let neden):
             return .hata(kayitHatasi(neden, url: url, bildir: bildir))
+        }
+    }
+
+    /// Dış değişiklik bildirimini sıraya koyar; açık diyalog kapanınca gösterilir.
+    private func cakismaBildir(_ url: URL) {
+        if !bekleyenCakismalar.contains(url) { bekleyenCakismalar.append(url) }
+        Platform.anaIsParcaciginda { [weak self] in self?.cakismalariGoster() }
+    }
+
+    private func cakismalariGoster() {
+        guard !yokEdildi, !diyalogAcik, !cakismaDiyaloguAcik, let url = bekleyenCakismalar.first, pencere != nil else { return }
+        bekleyenCakismalar.removeFirst()
+        cakismaDiyaloguAcik = true
+        let gosterildi = diyalog("Not dışarıdan da değişti",
+                "\"\(sayfaAdi(url))\" başka bir yerde de değiştirilmiş. Sizin sürümünüz kaydedildi; dışarıdaki sürüm sayfa geçmişinde duruyor.",
+                dugmeler: ["Tamam"]) { [weak self] _ in
+            guard let self else { return }
+            self.cakismaDiyaloguAcik = false
+            if self.kapanirkenBildirimBekliyor, self.bekleyenCakismalar.isEmpty {
+                self.kapanirkenBildirimBekliyor = false
+                Platform.anaIsParcaciginda { [weak self] in
+                    guard let self, !self.yokEdildi, !self.diyalogAcik, let pencere = self.pencere else { return }
+                    // Yok etmek yerine yeniden kapatma istenir; bu arada biriken değişiklik de kaydedilir.
+                    gtk_window_close(nd_window(pencere.pencere))
+                }
+            } else {
+                Platform.anaIsParcaciginda { [weak self] in self?.cakismalariGoster() }
+            }
+        }
+        if !gosterildi {
+            cakismaDiyaloguAcik = false
+            bekleyenCakismalar.insert(url, at: 0)
         }
     }
 
@@ -750,9 +829,22 @@ final class LinuxEditor {
 
     /// Kapanışta son kayıt; başarısızsa "Kaydetmeden Çık / Vazgeç" sorulur.
     fileprivate func kapanisiEngelle() -> Bool {
+        // Gösterilmemiş çakışma bildirimi pencereyle birlikte kaybolmamalı.
+        if !bekleyenCakismalar.isEmpty || cakismaDiyaloguAcik {
+            kapanirkenBildirimBekliyor = true
+            cakismalariGoster()
+            return true
+        }
         guard kaydedici.duzenlendiMi, let url = mevcutURL else { return false }
         kaydedici.bekleyeniIptalEt()
-        guard let neden = kaydet(url, bildir: false) else { return false }
+        guard let neden = kaydet(url, bildir: false) else {
+            if !bekleyenCakismalar.isEmpty {
+                kapanirkenBildirimBekliyor = true
+                cakismalariGoster()
+                return true
+            }
+            return false
+        }
         diyalog("Kaydetmeden çıkılsın mı?",
                 "Not kaydedilemedi. Kaydetmeden çıkarsanız son değişiklikler kaybolacak.\n\nNeden: \(neden)",
                 dugmeler: ["Vazgeç", "Kaydetmeden Çık"]) { [weak self] secilen in
@@ -777,6 +869,7 @@ final class LinuxEditor {
                 self.bekleyenKayitHatasi = nil
                 if self.mevcutURL == hata.url { _ = self.kayitHatasi(hata.neden, url: hata.url, bildir: true) }
             }
+            Platform.anaIsParcaciginda { [weak self] in self?.cakismalariGoster() }
             self.bekleyenIslemleriSurdur()
         }
         return true

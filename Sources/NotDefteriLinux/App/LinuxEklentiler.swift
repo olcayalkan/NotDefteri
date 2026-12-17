@@ -20,11 +20,13 @@ enum LinuxEklentiler {
 
     /// Kaydetme/üstbilgi bildiriminde panoları sıfırlama; açma, boşaltma, yol ve mod değişiminde sıfırla.
     static func yasamDongusunuIzle(_ editor: LinuxEditor, _ eylem: @escaping () -> Void) {
-        var url = editor.acikURL, etkin = editor.editorEtkin
+        var url = editor.acikURL, etkin = editor.editorEtkin, yukleme = editor.yuklemeSayisi
         editor.durumDegisti.append { [weak editor] in
-            guard let editor, editor.acikURL != url || editor.editorEtkin != etkin else { return }
+            guard let editor, editor.acikURL != url || editor.editorEtkin != etkin
+                    || editor.yuklemeSayisi != yukleme else { return }
             url = editor.acikURL
             etkin = editor.editorEtkin
+            yukleme = editor.yuklemeSayisi
             eylem()
         }
     }

@@ -162,4 +162,107 @@ final class KaydediciTestleri: XCTestCase {
         _ = k.yaz(metin: "x", url: url(), mevcutURL: nil)
         XCTAssertFalse(k.zamanlayiciKurulu)
     }
+
+    // MARK: Dış değişiklik
+
+    func testDiskDurumuDortHali() throws {
+        let hedef = url()
+        XCTAssertEqual(DiskDurumu.bak(hedef, sonBilinen: "abc"), .yok)
+        try "abc".write(to: hedef, atomically: true, encoding: .utf8)
+        XCTAssertEqual(DiskDurumu.bak(hedef, sonBilinen: "abc"), .ayni)
+        try "xyz".write(to: hedef, atomically: true, encoding: .utf8)
+        XCTAssertEqual(DiskDurumu.bak(hedef, sonBilinen: "abc"), .degisti("xyz"))
+        try Data([0xFF, 0xFE]).write(to: hedef)
+        guard case .okunamadi(let neden) = DiskDurumu.bak(hedef, sonBilinen: "abc"), !neden.isEmpty else {
+            return XCTFail("UTF-8 olmayan dosya okunamadi olmalıydı")
+        }
+    }
+
+    /// Bayt karşılaştırması NFC/NFD farkını da değişti sayar; String == gizlerdi.
+    func testDiskDurumuNFCNFD() throws {
+        let hedef = url()
+        let nfd = "cafe\u{0301}"
+        try nfd.write(to: hedef, atomically: true, encoding: .utf8)
+        XCTAssertEqual(DiskDurumu.bak(hedef, sonBilinen: "caf\u{E9}"), .degisti(nfd))
+    }
+
+    func testDisDegisiklikEzilmezVeYedekleYazilir() throws {
+        let k = NotKaydedici()
+        let hedef = url()
+        XCTAssertEqual(k.yaz(metin: "ilk", url: hedef, mevcutURL: nil), .yazildi)
+        XCTAssertTrue(k.kendiYazdigiMi)
+        k.sifirla(sonYazilan: "ilk")
+        XCTAssertFalse(k.kendiYazdigiMi)
+        k.degisiklikIsaretle()
+        try "dis".write(to: hedef, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(k.yaz(metin: "bizim", url: hedef, mevcutURL: hedef), .disaridaDegismis("dis"))
+        XCTAssertEqual(k.sonYazilanIcerik, "ilk")
+        XCTAssertTrue(k.duzenlendiMi)
+        XCTAssertEqual(try oku(hedef), "dis")
+
+        XCTAssertEqual(k.yaz(metin: "bizim", url: hedef, mevcutURL: hedef, yedeklenenDisSurum: "dis"), .yazildi)
+        XCTAssertEqual(try oku(hedef), "bizim")
+        XCTAssertTrue(k.kendiYazdigiMi)
+        XCTAssertFalse(k.duzenlendiMi)
+    }
+
+    private func oku(_ url: URL) throws -> String { try String(contentsOf: url, encoding: .utf8) }
+
+    func testUTF8OlmayanDosyaEzilmez() throws {
+        let k = NotKaydedici()
+        let hedef = url()
+        _ = k.yaz(metin: "ilk", url: hedef, mevcutURL: nil)
+        k.sifirla(sonYazilan: "ilk")
+        k.degisiklikIsaretle()
+        let bozuk = Data([0xFF, 0xFE, 0x41])
+        try bozuk.write(to: hedef)
+
+        guard case .basarisiz(let neden) = k.yaz(metin: "bizim", url: hedef, mevcutURL: hedef) else {
+            return XCTFail("okunamayan dosya üzerine yazılmamalıydı")
+        }
+        XCTAssertTrue(neden.contains("okunamadığı için üzerine yazılmadı"), "neden: \(neden)")
+        XCTAssertEqual(try Data(contentsOf: hedef), bozuk)
+        XCTAssertTrue(k.duzenlendiMi)
+        XCTAssertEqual(k.sonYazilanIcerik, "ilk")
+    }
+
+    func testDisMetinBizimkiyleAyniBaytsaGerekmedi() throws {
+        let k = NotKaydedici()
+        let hedef = url()
+        _ = k.yaz(metin: "ilk", url: hedef, mevcutURL: nil)
+        k.sifirla(sonYazilan: "ilk")
+        k.degisiklikIsaretle()
+        try "bizim".write(to: hedef, atomically: true, encoding: .utf8)
+
+        XCTAssertEqual(k.yaz(metin: "bizim", url: hedef, mevcutURL: hedef), .gerekmedi)
+        XCTAssertFalse(k.duzenlendiMi)
+        XCTAssertEqual(k.sonYazilanIcerik, "bizim")
+    }
+
+    func testBagYaziminiBenimseEslesen() throws {
+        let k = NotKaydedici()
+        let hedef = url()
+        let eski = "[[Eski]] ve metin"
+        _ = k.yaz(metin: eski, url: hedef, mevcutURL: nil)
+        k.sifirla(sonYazilan: eski)
+        k.degisiklikIsaretle()
+        try "[[Yeni]] ve metin".write(to: hedef, atomically: true, encoding: .utf8)
+
+        k.bagYaziminiBenimse(["Eski": "Yeni"], url: hedef)
+        XCTAssertEqual(k.sonYazilanIcerik, "[[Yeni]] ve metin")
+        XCTAssertTrue(k.duzenlendiMi, "benimseme duzenlendiMi değerini değiştirmemeli")
+    }
+
+    func testBagYaziminiBenimseEslesmeyen() throws {
+        let k = NotKaydedici()
+        let hedef = url()
+        let eski = "[[Eski]] ve metin"
+        _ = k.yaz(metin: eski, url: hedef, mevcutURL: nil)
+        k.sifirla(sonYazilan: eski)
+        try "baska".write(to: hedef, atomically: true, encoding: .utf8)
+
+        k.bagYaziminiBenimse(["Eski": "Yeni"], url: hedef)
+        XCTAssertEqual(k.sonYazilanIcerik, eski)
+    }
 }

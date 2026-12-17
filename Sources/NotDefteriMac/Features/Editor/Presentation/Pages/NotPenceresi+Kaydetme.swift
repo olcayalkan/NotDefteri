@@ -23,6 +23,9 @@ extension NotPenceresi {
     /// (uyarı gösterme, başlık etiketi, kenar panel tazeleme).
     @discardableResult
     func kaydetURLe(_ url: URL, hazirMetin: String? = nil, panelYenile: Bool = true) -> Bool {
+        // Düzenleme yokken dış sürüm ezilmez; metin yeniden yüklenen belgeden üretilir.
+        if hazirMetin == nil, url == mevcutDosyaURL, !kaydedici.duzenlendiMi,
+           FileManager.default.fileExists(atPath: url.path) { diskleEsitle() }
         let metin = hazirMetin ?? sayfaMarkdownunuUret(metinGorunumu.attributedString(), ustbilgi: sayfaUstbilgisi)
         // İçerik penceresi, başka pencerede silinen/taşınan sayfayı eski yolunda yeniden oluşturmaz.
         if icerikModu, url == mevcutDosyaURL, !FileManager.default.fileExists(atPath: url.path) {
@@ -30,13 +33,17 @@ extension NotPenceresi {
             return false
         }
 
-        switch BagimlilikKonteyneri.paylasilan.sayfayiKaydet(.init(metin: metin, url: url, mevcutURL: mevcutDosyaURL, kaydedici: kaydedici)) {
+        let sonuc = BagimlilikKonteyneri.paylasilan.sayfayiKaydet(.init(metin: metin, url: url, mevcutURL: mevcutDosyaURL, kaydedici: kaydedici))
+        switch sonuc {
         case .gerekmedi:
             return true
         case .basarisiz(let neden):
             kayitHatasiniBildir(url: url, neden: neden)
             return false
-        case .yazildi:
+        case .disaridaDegismis:
+            kayitHatasiniBildir(url: url, neden: "Dosya dışarıda değiştiği için üzerine yazılmadı.")
+            return false
+        case .yazildi, .yazildiDisSurumGecmiste:
             kayitHatasiBildirildi = false
             mevcutDosyaURL = url
             baslikEtiketiniGuncelle()
@@ -44,6 +51,7 @@ extension NotPenceresi {
             NotificationCenter.default.post(name: .notDefteriSayfaKaydedildi, object: self,
                                             userInfo: ["url": url, "metin": metin])
             if panelYenile { kenarPaneli.yenile(secili: url) }
+            if sonuc == .yazildiDisSurumGecmiste { Self.cakismayiBildir(self, url) }
             return true
         }
     }

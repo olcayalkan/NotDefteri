@@ -121,6 +121,10 @@ extension NotPenceresi {
                                                   withIntermediateDirectories: true)
         guard (try? "".write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
         mevcutDosyaURL = url
+        // Dış değişiklik denetimi ilk kayıttan önce de çalışsın.
+        let duzenlendi = kaydedici.duzenlendiMi
+        kaydedici.sifirla(sonYazilan: "")
+        if duzenlendi { icerikDegisti() }
         otomatikAdlandirildiMi = true
         baslikEtiketiniGuncelle()
         kenarPaneli.yenile(secili: url)
