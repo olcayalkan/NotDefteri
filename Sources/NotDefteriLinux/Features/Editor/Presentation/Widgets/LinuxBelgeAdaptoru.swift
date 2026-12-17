@@ -98,6 +98,16 @@ final class LinuxBelgeAdaptoru {
 
     /// Açılış geri alınamaz; geçmiş temiz başlar.
     func yukle(_ anlamsal: NSAttributedString) {
+        metniKur(anlamsal)
+        gorunumuUygula(NSRange(location: 0, length: belge.length))
+    }
+
+    /// Metni tampona koyar ama etiketlemez; etiketleme dilimler hâlinde sonra yapılır.
+    func metniEtiketsizYukle(_ anlamsal: NSAttributedString) {
+        metniKur(anlamsal)
+    }
+
+    private func metniKur(_ anlamsal: NSAttributedString) {
         GtkKoprusu.aynalamaHatasiniSifirla(tampon)
         programatik = true
         defer { programatik = false }
@@ -108,9 +118,7 @@ final class LinuxBelgeAdaptoru {
         var bas = GtkTextIter()
         gtk_text_buffer_get_start_iter(tampon, &bas)
         metniEkle(belge, konuma: &bas)
-        let tumu = NSRange(location: 0, length: belge.length)
         gtk_text_buffer_end_irreversible_action(tampon)
-        gorunumuUygula(tumu)
     }
 
     /// Belge ile tampon aynı aralıkta aynı metne geçer; etiketler yeniden türetilir.
@@ -214,10 +222,16 @@ final class LinuxBelgeAdaptoru {
         let ns = belge.mutableString
         let konum = min(aralik.location, ns.length)
         var kapsam = ns.paragraphRange(for: NSRange(location: konum, length: min(aralik.length, ns.length - konum)))
-        guard kapsam.length > 0 else { return }
-        // Kutu kenarındaki boşluk ilk/son paragrafa bağlıdır; kutu büyüyüp küçülünce eski kenar
-        // paragrafında boşluk kalmasın diye kapsam kutunun tamamına genişler (macOS ile aynı).
-        kapsam = kutularaGenislet(kapsam)
+        guard ns.length > 0 else { return }
+        if kapsam.length == 0 {
+            // Belge sonuna ekleme/son paragraf silme: aralık son paragrafa aittir.
+            kapsam = ns.paragraphRange(for: NSRange(location: ns.length - 1, length: 0))
+        }
+        // Kutu kenarı yalnız ilk/son paragrafta yaşar. Kenarı eskiyebilen paragraflar, kutu
+        // bölünür/birleşir ya da ilk/son satır değişirse kapsamın hemen önü/ardıdır; kutunun
+        // tamamını değil yalnız onlara genişle (uzun blokta yazma kutu uzunluğuna bakmasın).
+        kapsam = kutuKomsulariniEkle(kapsam, ns: ns)
+        var kenarOnbellegi: [NSAttributedString.Key: NSRange] = [:]
         var (bas, son) = GtkKoprusu.iterler(tampon, kapsam, metin: ns)
         // Yalnızca adaptörün etiketlerini temizle; eklentilerin kod-/uyari-/katla- etiketleri korunur.
         for etiket in etiketler.values { gtk_text_buffer_remove_tag(tampon, etiket, &bas, &son) }
@@ -226,7 +240,7 @@ final class LinuxBelgeAdaptoru {
             var sonraki = iter
             gtk_text_iter_forward_chars(&sonraki, Int32(LinuxMetinDonusumu.karakterSayisi(ns, alt)))
             var adlar = etiketAdlari(o)
-            if let kenar = kutuKenari(o, alt) {
+            if let kenar = kutuKenari(o, alt, onbellek: &kenarOnbellegi) {
                 if kenar.ust, let ust = etiketler[Self.kutuUstEtiketi] { adlar.append(ust) }
                 if kenar.alt, let alt = etiketler[Self.kutuAltEtiketi] { adlar.append(alt) }
             }
@@ -249,27 +263,57 @@ final class LinuxBelgeAdaptoru {
     /// Kutunun üstünde/altında bırakılan görünüm boşluğu (macOS kKutuDisBoslugu); çerçeve bunu dışarıda bırakır.
     static let kutuBoslugu = Int32(kKutuDisBoslugu)
 
-    private func kutularaGenislet(_ kapsam: NSRange) -> NSRange {
-        let tumu = NSRange(location: 0, length: belge.length)
+    /// Kapsamın hemen önündeki/ardındaki paragrafa genişler; komşu ya da kapsamın değen ucu
+    /// kutudaysa. Kutu tamamı yeniden etiketlenmez.
+    private func kutuKomsulariniEkle(_ kapsam: NSRange, ns: NSMutableString) -> NSRange {
         var sonuc = kapsam
-        for konum in [kapsam.location, max(kapsam.location, NSMaxRange(kapsam) - 1)] where konum < belge.length {
+        func kutudaMi(_ konum: Int) -> Bool {
+            konum >= 0 && konum < belge.length && kKutuAnahtarlari.contains {
+                belge.attribute($0, at: konum, effectiveRange: nil) != nil
+            }
+        }
+        func paragraftaKutuVarMi(_ aralik: NSRange) -> Bool {
+            guard aralik.length > 0 else { return false }
             for anahtar in kKutuAnahtarlari {
-                var blok = NSRange()
-                if belge.attribute(anahtar, at: konum, longestEffectiveRange: &blok, in: tumu) != nil {
-                    sonuc = NSUnionRange(sonuc, blok)
+                var bulundu = false
+                belge.enumerateAttribute(anahtar, in: aralik) { deger, _, dur in
+                    if deger != nil { bulundu = true; dur.pointee = true }
                 }
+                if bulundu { return true }
+            }
+            return false
+        }
+        if kapsam.location > 0 {
+            let onceki = ns.paragraphRange(for: NSRange(location: kapsam.location - 1, length: 0))
+            if paragraftaKutuVarMi(onceki) || kutudaMi(kapsam.location) {
+                sonuc = NSUnionRange(sonuc, onceki)
+            }
+        }
+        if NSMaxRange(kapsam) < belge.length {
+            let sonraki = ns.paragraphRange(for: NSRange(location: NSMaxRange(kapsam), length: 0))
+            if paragraftaKutuVarMi(sonraki) || kutudaMi(NSMaxRange(kapsam) - 1) {
+                sonuc = NSUnionRange(sonuc, sonraki)
             }
         }
         return sonuc
     }
 
     /// Parça kutunun ilk paragrafındaysa üst, son paragrafındaysa alt kenardadır.
-    private func kutuKenari(_ o: Oznitelikler, _ alt: NSRange) -> (ust: Bool, alt: Bool)? {
+    /// Aynı kutunun art arda gelen paragraflarında blok aralığı önbellekten gelir
+    /// (açılışta binlerce paragraf için `longestEffectiveRange` tekrarlanmaz).
+    private func kutuKenari(_ o: Oznitelikler, _ alt: NSRange,
+                            onbellek: inout [NSAttributedString.Key: NSRange]) -> (ust: Bool, alt: Bool)? {
         guard let anahtar = kKutuAnahtarlari.first(where: { o[$0] != nil }) else { return nil }
         let ns = belge.mutableString
-        var blok = NSRange()
-        _ = belge.attribute(anahtar, at: alt.location, longestEffectiveRange: &blok, in: NSRange(location: 0, length: belge.length))
-        guard blok.length > 0 else { return nil }
+        var blok: NSRange
+        if let kayitli = onbellek[anahtar], NSLocationInRange(alt.location, kayitli) {
+            blok = kayitli
+        } else {
+            blok = NSRange()
+            _ = belge.attribute(anahtar, at: alt.location, longestEffectiveRange: &blok, in: NSRange(location: 0, length: belge.length))
+            guard blok.length > 0 else { return nil }
+            onbellek[anahtar] = blok
+        }
         let ilk = ns.paragraphRange(for: NSRange(location: blok.location, length: 0))
         let son = ns.paragraphRange(for: NSRange(location: NSMaxRange(blok) - 1, length: 0))
         let kenar = (ust: NSLocationInRange(alt.location, ilk), alt: NSLocationInRange(alt.location, son))

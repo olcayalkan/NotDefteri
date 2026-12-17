@@ -32,6 +32,9 @@ and this project adheres to
 - Linux: pasting an image no longer crashes or lands in the wrong place when the text changes while the clipboard is being read.
 - Linux: clipboard and dropped file lists no longer leak their list nodes.
 - Linux: the table dialog now shows which field is not a whole number instead of silently doing nothing.
+- Linux: typing in a long code block or callout no longer re-tags the whole block on every key press; box edges also stay correct when a block is split or its last line is deleted.
+- Linux: pasting large HTML or Markdown no longer freezes the window during conversion; the paste is dropped with a bell if the note, selection or text changes meanwhile.
+- Linux: selecting a large version in page history no longer freezes the window; the preview loads in the background.
 
 ### Added
 

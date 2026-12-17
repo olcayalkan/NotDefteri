@@ -76,6 +76,8 @@ final class LinuxKatlama {
     private var gorunumDegisiyor = false
     private var panoNesli = 0
     private static var sayfalar: [String: [String]] = [:]
+    /// Büyük pano metninin çevirisi seri arka plan kuyruğunda (ana iş parçacığı donmasın).
+    private static let ceviriKuyrugu = DispatchQueue(label: "org.notdefteri.pano-ceviri")
 
     static func kur(pencere: LinuxPencere, editor: LinuxEditor) {
         let katlama = LinuxKatlama(editor)
@@ -575,20 +577,51 @@ private extension LinuxKatlama {
         let okuma = PanoOkumasi(pano: pano) { [weak self, weak editor] sonuc in
             guard let self, let editor, editor.acikURL == url, self.panoNesli == beklenen,
                   gtk_text_view_get_editable(self.gorunum) != 0,
-                  LinuxMetinDonusumu.secim(self.tampon) == aralik else { return }
-            guard let (yazi, htmlMi) = sonuc else { gtk_widget_error_bell(editor.metinGorunumu); return }
-            let gelen: NSAttributedString
-            if kod { gelen = NSAttributedString(string: yazi, attributes: oznitelikler) }
-            else if htmlMi { gelen = LinuxPanoHTML.cevir(yazi, kaynak: kaynak) }
-            else if kaynak { gelen = NSAttributedString(string: yazi) }
-            else { gelen = disMetniNotBicimineCevir(yazi, taban: sayfaKlasoru(url)) }
-            let guvenli = NSMutableAttributedString(attributedString: gelen)
-            // Markdown pano yolu da HTML ile aynı URL güvenlik sınırından geçer.
-            guvenli.enumerateAttribute(kBaglantiAnahtari, in: NSRange(location: 0, length: guvenli.length)) { deger, alt, _ in
-                if deger != nil, let bag = deger as? URL, ["http", "https", "mailto"].contains(bag.scheme?.lowercased() ?? "") { return }
-                guvenli.removeAttribute(kBaglantiAnahtari, range: alt)
+                  LinuxMetinDonusumu.secim(self.tampon) == aralik else {
+                if let editor, !editor.yokEdildi { gtk_widget_error_bell(editor.metinGorunumu) }
+                return
             }
-            if guvenli.length > 0 { editor.aralikDegistir(aralik, ile: guvenli) }
+            guard let (yazi, htmlMi) = sonuc else { gtk_widget_error_bell(editor.metinGorunumu); return }
+            let taban = sayfaKlasoru(url)
+            // GTK/editör nesnelerine yalnız ana iş parçacığında dokunulur; çeviri yalnız
+            // önceden yakalanmış değerlerle (metin, kaynak, öznitelikler, taban) çalışır.
+            func cevir() -> NSMutableAttributedString {
+                let gelen: NSAttributedString
+                if kod { gelen = NSAttributedString(string: yazi, attributes: oznitelikler) }
+                else if htmlMi { gelen = LinuxPanoHTML.cevir(yazi, kaynak: kaynak) }
+                else if kaynak { gelen = NSAttributedString(string: yazi) }
+                else { gelen = disMetniNotBicimineCevir(yazi, taban: taban) }
+                let guvenli = NSMutableAttributedString(attributedString: gelen)
+                // Markdown pano yolu da HTML ile aynı URL güvenlik sınırından geçer.
+                guvenli.enumerateAttribute(kBaglantiAnahtari, in: NSRange(location: 0, length: guvenli.length)) { deger, alt, _ in
+                    if deger != nil, let bag = deger as? URL, ["http", "https", "mailto"].contains(bag.scheme?.lowercased() ?? "") { return }
+                    guvenli.removeAttribute(kBaglantiAnahtari, range: alt)
+                }
+                return guvenli
+            }
+            let donusumGerekli = !kod && (htmlMi || !kaynak)
+            if donusumGerekli && yazi.utf8.count >= 16 * 1024 {
+                let nesilBaslangici = editor.nesil
+                // Zayıf başvurular ana iş parçacığında kurulur ve yalnız orada açılır; pencere çeviri
+                // sürerken kapanırsa GTK tutan nesneler arka planda bırakılmasın.
+                let uygula: (NSAttributedString) -> Void = { [weak self, weak editor] guvenli in
+                    guard let self, let editor, editor.acikURL == url, self.panoNesli == beklenen,
+                          gtk_text_view_get_editable(self.gorunum) != 0,
+                          LinuxMetinDonusumu.secim(self.tampon) == aralik,
+                          editor.nesil == nesilBaslangici else {
+                        if let editor, !editor.yokEdildi { gtk_widget_error_bell(editor.metinGorunumu) }
+                        return
+                    }
+                    if guvenli.length > 0 { editor.aralikDegistir(aralik, ile: guvenli) }
+                }
+                Self.ceviriKuyrugu.async {
+                    let guvenli = cevir()
+                    Platform.anaIsParcaciginda { uygula(guvenli) }
+                }
+            } else {
+                let guvenli = cevir()
+                if guvenli.length > 0 { editor.aralikDegistir(aralik, ile: guvenli) }
+            }
         }
         okuma.baslat(html: html && !kod)
         return true
@@ -687,7 +720,13 @@ private final class PanoOkumasi {
 final class LinuxPanoHTML {
     private struct Cerceve { let ad: String; let onceki: Oznitelikler }
     private struct Liste { let ad: String; var numara: Int }
-    private let sonuc = NSMutableAttributedString(string: "")
+    private enum SonKarakter { case bos, yeniSatir, bosluk, diger }
+    private var sonuc = NSMutableAttributedString(string: "")
+    // Parçalar sonda birleştirilir; her eklemede metnin tamamını taramak karesel yapıyordu.
+    private var parcalar: [(metin: String, uzunluk: Int, oznitelikler: Oznitelikler)] = []
+    private var toplamUzunluk = 0
+    private var sonKarakter: SonKarakter = .bos
+    private var preSayisi = 0
     private var oznitelikler: Oznitelikler = [:]
     private var yigin: [Cerceve] = []
     private var listeler: [Liste] = []
@@ -710,15 +749,18 @@ final class LinuxPanoHTML {
             : NSMutableAttributedString(attributedString: disIcerigiNotBicimineCevir(parser.sonuc))
         if !kaynak {
             parser.sonuc.enumerateAttributes(in: NSRange(location: 0, length: parser.sonuc.length)) { o, alt, _ in
+                var eklenecek: Oznitelikler = [:]
                 for anahtar in [kBaslikSeviyesiAnahtari, kItalikAnahtari, kBaglantiAnahtari, kMetinBloguAnahtari, kParagrafGeometrisiAnahtari] {
-                    if let deger = o[anahtar] { sade.addAttribute(anahtar, value: deger, range: alt) }
+                    if let deger = o[anahtar] { eklenecek[anahtar] = deger }
                 }
+                if !eklenecek.isEmpty { sade.addAttributes(eklenecek, range: alt) }
             }
         }
         var eklemeler: [(Int, MetinBlogu)] = []
         let metin = sade.string as NSString
         var konum = 0
-        while konum < sade.length {
+        let sadeUzunlugu = sade.length
+        while konum < sadeUzunlugu {
             let paragraf = metin.paragraphRange(for: NSRange(location: konum, length: 0))
             if let blok = MetinBlogu(oznitelik: sade.attribute(kMetinBloguAnahtari, at: konum, effectiveRange: nil)) {
                 sade.removeAttribute(kBaslikSeviyesiAnahtari, range: paragraf)
@@ -726,8 +768,57 @@ final class LinuxPanoHTML {
             }
             konum = NSMaxRange(paragraf)
         }
-        for (konum, blok) in eklemeler.reversed() { sade.insert(blokIsaretiniUret(blok), at: konum) }
-        return sade
+        guard !eklemeler.isEmpty else { return sade }
+        // İşaretleri tek tek araya sokmak her seferinde kuyruğu kaydırıyor (karesel);
+        // metni bir kez yeniden kurup öznitelikleri kaymış aralıklarla kopyala.
+        let isaretler = eklemeler.map { (konum: $0.0, metin: blokIsaretiniUret($0.1)) }
+        var parcalar: [String] = []
+        parcalar.reserveCapacity(isaretler.count * 2 + 1)
+        var onceki = 0
+        var kayma = 0
+        var kaymalar: [(konum: Int, kayma: Int)] = []
+        var yeniAraliklar: [(NSRange, Oznitelikler)] = []
+        for isaret in isaretler {
+            parcalar.append(metin.substring(with: NSRange(location: onceki, length: isaret.konum - onceki)))
+            parcalar.append(isaret.metin.string)
+            if isaret.metin.length > 0 {
+                yeniAraliklar.append((NSRange(location: isaret.konum + kayma, length: isaret.metin.length),
+                                       isaret.metin.attributes(at: 0, effectiveRange: nil)))
+            }
+            kayma += isaret.metin.length
+            kaymalar.append((isaret.konum, kayma))
+            onceki = isaret.konum
+        }
+        parcalar.append(metin.substring(from: onceki))
+        let yeni = NSMutableAttributedString(string: parcalar.joined())
+        // Çalışlar/işaretler artan sıradadır; iki işaretçi de tek geçişte ilerler.
+        var kaymaIndeksi = 0
+        var kaymaToplami = 0
+        func kaymaDegeri(at loc: Int) -> Int {
+            while kaymaIndeksi < kaymalar.count, kaymalar[kaymaIndeksi].konum <= loc {
+                kaymaToplami = kaymalar[kaymaIndeksi].kayma
+                kaymaIndeksi += 1
+            }
+            return kaymaToplami
+        }
+        var sonrakiIsaret = 0
+        if sadeUzunlugu > 0 {
+            sade.enumerateAttributes(in: NSRange(location: 0, length: sadeUzunlugu)) { o, alt, _ in
+                guard !o.isEmpty else { return }
+                var bas = alt.location
+                while sonrakiIsaret < isaretler.count, isaretler[sonrakiIsaret].konum < NSMaxRange(alt) {
+                    let konum = isaretler[sonrakiIsaret].konum
+                    if konum > bas {
+                        yeni.addAttributes(o, range: NSRange(location: bas + kaymaDegeri(at: bas), length: konum - bas))
+                        bas = konum
+                    }
+                    sonrakiIsaret += 1
+                }
+                yeni.addAttributes(o, range: NSRange(location: bas + kaymaDegeri(at: bas), length: NSMaxRange(alt) - bas))
+            }
+        }
+        for (aralik, o) in yeniAraliklar { yeni.addAttributes(o, range: aralik) }
+        return yeni
     }
 
     private func isle(_ parca: String) {
@@ -750,6 +841,7 @@ final class LinuxPanoHTML {
         // HTML'de </li> ve </p> isteğe bağlıdır.
         if (ad == "li" || ad == "p"), yigin.last?.ad == ad { kapat(ad) }
         yigin.append(Cerceve(ad: ad, onceki: oznitelikler))
+        if ad == "pre" { preSayisi += 1 }
         if ad == "ul" || ad == "ol" {
             yeniSatir()
             listeler.append(Liste(ad: ad, numara: max(1, Int(o["start"] ?? "1") ?? 1)))
@@ -781,24 +873,67 @@ final class LinuxPanoHTML {
         for cerceve in yigin[sira...] where cerceve.ad == "ul" || cerceve.ad == "ol" {
             if listeler.last?.ad == cerceve.ad { listeler.removeLast() }
         }
+        for cerceve in yigin[sira...] where cerceve.ad == "pre" { preSayisi -= 1 }
         oznitelikler = yigin[sira].onceki
         yigin.removeSubrange(sira...)
     }
 
-    private func yeniSatir(zorla: Bool = false) {
-        if zorla || sonuc.length > 0 && !sonuc.string.hasSuffix("\n") {
-            sonuc.append(NSAttributedString(string: "\n", attributes: oznitelikler))
+    private func parcaEkle(_ yazi: String) {
+        guard !yazi.isEmpty else { return }
+        let crlfBolundu = yazi == "\n" && parcalar.last?.metin.utf8.last == 13
+        let uzunluk = yazi.utf16.count
+        parcalar.append((yazi, uzunluk, oznitelikler))
+        toplamUzunluk += uzunluk
+        // Karakter karşılaştırması bilinçli: `hasSuffix` gibi "\r\n" yeni satır sayılmaz, çıktı değişmez.
+        sonKarakter = crlfBolundu ? .diger : yazi.last == "\n" ? .yeniSatir : yazi.last == " " ? .bosluk : .diger
+    }
+
+    private func sonucuHazirla() {
+        guard !parcalar.isEmpty else { return }
+        // Tek tek eklemek Linux Foundation'da her seferinde metni kopyalıyor (karesel);
+        // metni bir kez birleştirip öznitelikleri aralıklara yazmak doğrusaldır.
+        sonuc = NSMutableAttributedString(string: parcalar.map { $0.metin }.joined())
+        var konum = 0
+        for parca in parcalar {
+            if parca.uzunluk > 0, !parca.oznitelikler.isEmpty {
+                sonuc.addAttributes(parca.oznitelikler, range: NSRange(location: konum, length: parca.uzunluk))
+            }
+            konum += parca.uzunluk
         }
+        parcalar.removeAll()
+    }
+
+    private func yeniSatir(zorla: Bool = false) {
+        if zorla || toplamUzunluk > 0 && sonKarakter != .yeniSatir {
+            parcaEkle("\n")
+        }
+    }
+
+    /// Bayta bakılır: "\r\n" ve birleşen işaretli boşluk Swift'te tek karakter sayılır.
+    private static func boslukDaraltilmali(_ metin: String) -> Bool {
+        var onceki: UInt8 = 0
+        for bayt in metin.utf8 {
+            if bayt == 9 || bayt == 10 || bayt == 13 || bayt == 32 && onceki == 32 { return true }
+            onceki = bayt
+        }
+        return false
     }
 
     private func metinEkle(_ ham: String) {
         let metin = Self.varliklariAc(ham)
-        let pre = yigin.contains { $0.ad == "pre" }
-        var yazi = pre ? metin : metin.replacingOccurrences(of: #"[\t\r\n ]+"#, with: " ", options: .regularExpression)
-        if !pre, sonuc.length == 0 || sonuc.string.hasSuffix("\n") || sonuc.string.hasSuffix(" ") {
+        let pre = preSayisi > 0
+        var yazi: String
+        if pre {
+            yazi = metin
+        } else if Self.boslukDaraltilmali(metin) {
+            yazi = metin.replacingOccurrences(of: #"[\t\r\n ]+"#, with: " ", options: .regularExpression)
+        } else {
+            yazi = metin
+        }
+        if !pre, toplamUzunluk == 0 || sonKarakter == .yeniSatir || sonKarakter == .bosluk {
             yazi = String(yazi.drop(while: { $0 == " " }))
         }
-        sonuc.append(NSAttributedString(string: yazi, attributes: oznitelikler))
+        parcaEkle(yazi)
     }
 
     private func stilUygula(_ stil: String) {
@@ -831,6 +966,7 @@ final class LinuxPanoHTML {
     }
 
     private static func varliklariAc(_ metin: String) -> String {
+        guard metin.contains("&") else { return metin }
         let sonuc = NSMutableString(string: metin)
         let adlar = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
                      "ndash": "–", "mdash": "—", "hellip": "…", "bull": "•", "lsquo": "‘", "rsquo": "’",
@@ -850,6 +986,7 @@ final class LinuxPanoHTML {
     }
 
     private func sadelestir() {
+        sonucuHazirla()
         // Çekirdeğe aynı metin verilir; böylece dönen anlamların UTF-16 aralıkları
         // başlık/liste/link aralıklarıyla birebir kalır (kaynak HTML boşlukları dahil).
         sadelestirmeleriUygula(sonuc)
