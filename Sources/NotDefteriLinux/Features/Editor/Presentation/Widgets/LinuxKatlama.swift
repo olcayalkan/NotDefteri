@@ -206,7 +206,7 @@ final class LinuxKatlama {
         url = editor?.acikURL
         // Standartlaştırma yanında symlink de çözülür; kök dışı yol kalıcı anahtar olamaz.
         let kok = notlarKlasoru().standardizedFileURL.resolvingSymlinksInPath().path + "/"
-        yol = url.flatMap {
+        yol = editor?.notURL.flatMap {
             let tam = $0.standardizedFileURL.resolvingSymlinksInPath().path
             return tam.hasPrefix(kok) ? String(tam.dropFirst(kok.count)) : nil
         }
@@ -609,7 +609,7 @@ private extension LinuxKatlama {
                 return
             }
             guard let (yazi, htmlMi) = sonuc else { gtk_widget_error_bell(editor.metinGorunumu); return }
-            let taban = sayfaKlasoru(url)
+            let taban = editor.belgeKlasoru ?? sayfaKlasoru(url)
             // GTK/editör nesnelerine yalnız ana iş parçacığında dokunulur; çeviri yalnız
             // önceden yakalanmış değerlerle (metin, kaynak, öznitelikler, taban) çalışır.
             func cevir() -> NSMutableAttributedString {

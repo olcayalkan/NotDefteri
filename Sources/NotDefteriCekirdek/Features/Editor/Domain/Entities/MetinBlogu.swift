@@ -143,10 +143,10 @@ package func metinBlogunuCozumle(_ satir: String) -> (blok: MetinBlogu, uzunluk:
     return (blok, eslesme.range.length)
 }
 
-package func blokIsaretiniUret(_ blok: MetinBlogu) -> NSAttributedString {
+package func blokIsaretiniUret(_ blok: MetinBlogu) -> NSMutableAttributedString {
     var oznitelikler = blok.oznitelikler
     oznitelikler[kBlokIsaretiAnahtari] = true
-    return NSAttributedString(string: blok.isaret, attributes: oznitelikler)
+    return NSMutableAttributedString(string: blok.isaret, attributes: oznitelikler)
 }
 
 package func blokBiciminiUygula(_ blok: MetinBlogu, metne metin: NSMutableAttributedString, aralik: NSRange) {

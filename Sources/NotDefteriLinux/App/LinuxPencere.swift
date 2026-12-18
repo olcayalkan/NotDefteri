@@ -165,7 +165,7 @@ final class LinuxPencere {
         gtk_widget_set_visible(anaSayfaYuvasi, anaSayfa ? 1 : 0)
         editor?.etkinligiAyarla(anaSayfa: anaSayfa)
         if anaSayfa { basligiAyarla([]) }
-        else if let url = editor?.acikURL { basligiAyarla(sayfaYolu(url)) }
+        else { editor?.basligiYenile() }
     }
 
     /// Pencere başlığı ve başlık çubuğu yolu; yol iki ve daha çok sayfaysa her adım bir düğmedir.
@@ -175,6 +175,14 @@ final class LinuxPencere {
         gtk_widget_set_tooltip_text(baslik, metin)
         gtk_window_set_title(nd_window(pencere), metin)
         sayfaYolunuGoster(yol)
+    }
+
+    /// Dış dosyada sayfa yolu yoktur: ad uzantısıyla, tam yol ipucunda görünür.
+    func dosyaBasligiAyarla(_ url: URL) {
+        basligiAyarla([])
+        gtk_label_set_text(nd_label(baslik), url.lastPathComponent)
+        gtk_widget_set_tooltip_text(baslik, url.path)
+        gtk_window_set_title(nd_window(pencere), url.lastPathComponent)
     }
 
     private func sayfaYolunuGoster(_ yeni: [URL]) {
@@ -201,6 +209,18 @@ final class LinuxPencere {
             }
             gtk_box_append(nd_box(yolKutusu), dugme)
         }
+    }
+
+    enum DosyaGorunumu { case bicimli, ham }
+
+    /// Yalnızca dışarıdan açılan Markdown dosyasında görünür.
+    func gorunumDugmesiniAyarla(_ gorunum: DosyaGorunumu?) {
+        gtk_widget_set_visible(gorunumDugmesi, gorunum == nil ? 0 : 1)
+        guard let gorunum else { return }
+        gtk_button_set_label(GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(gorunumDugmesi)),
+                             gorunum == .ham ? "Biçimli" : "Ham Metin")
+        gtk_widget_set_tooltip_text(gorunumDugmesi, gorunum == .ham
+            ? "Biçimlendirilmiş görünüme geç (Ctrl+Shift+M)" : "Ham Markdown metnini göster (Ctrl+Shift+M)")
     }
 
     func kisayolEkle(_ tetik: String, _ eylem: @escaping () -> Void) {
@@ -233,6 +253,8 @@ final class LinuxPencere {
         genislikAyarlaniyor = false
     }
 
+    private let gorunumDugmesi = gtk_button_new_with_label("Ham Metin")!
+    var gorunumDugmesiIstendi: (() -> Void)?
     private let tamEkranDugmesi = gtk_button_new_from_icon_name("view-fullscreen-symbolic")!
     private lazy var tamEkranKontrolleri = LinuxTamEkranKontrolleri(cik: { [weak self] in
         self?.tamEkraniAcKapa()
@@ -292,6 +314,13 @@ final class LinuxPencere {
             }
             gtk_header_bar_pack_start(nd_header_bar(cubuk), dugme)
         }
+        gtk_widget_set_focus_on_click(gorunumDugmesi, 0)
+        gtk_widget_set_visible(gorunumDugmesi, 0)
+        GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(gorunumDugmesi), "clicked") { [weak self] in
+            // Düğme etiketini değiştirir; tampon da değişeceği için sinyal dönüşü beklenir.
+            Platform.anaIsParcaciginda { self?.gorunumDugmesiIstendi?() }
+        }
+        gtk_header_bar_pack_start(nd_header_bar(cubuk), gorunumDugmesi)
         // Sistem düğmelerinden yalnızca kapat kalır; küçült/büyüt yerine aşağıdaki macOS eşi düğmeler
         // gelir (büyüt simgesi tam ekran yapmıyor, küçült de "Arka plana at" ile çift duruyordu).
         gtk_header_bar_set_decoration_layout(nd_header_bar(cubuk), ":close")

@@ -18,7 +18,7 @@ private let girisC: @convention(c) (gpointer?, Double, Double, gpointer?) -> Voi
 /// düzeye göre kısalan çizgilerdir; fareyle üzerine gelince adlarıyla açılır. Sahiplik panelin
 /// GTK kabındadır; editör ve pencereye geri bağlar zayıftır.
 final class LinuxIcindekiler {
-    private struct Girdi: Equatable {
+    private struct Girdi {
         let metin: String
         let seviye: Int
         let konum: Int
@@ -56,7 +56,7 @@ final class LinuxIcindekiler {
         })
     }
 
-    private init(pencere: LinuxPencere, editor: LinuxEditor) {
+    init(pencere: LinuxPencere, editor: LinuxEditor) {
         self.pencere = pencere
         self.editor = editor
         gorunumuKur(editor)
@@ -197,21 +197,11 @@ final class LinuxIcindekiler {
     private func basliklariGuncelle() {
         let yeni: [Girdi]
         if let editor, editor.editorEtkin { yeni = editor.belgeyiOku { basliklariTopla($0) } }
-        else { yeni = [] }
-        if girdiler != yeni {
-            etkinligiAyarla(nil)
-            girdiler = yeni
-            kutuyuBosalt(baslikKutusu)
-            satirParcalari = []
-            satirlar = yeni.map { girdi in
-                let (dugme, cizgi, ad) = basliksatiriUret(girdi)
-                satirParcalari.append((cizgi, ad))
-                GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(dugme), "clicked") { [weak self] in
-                    self?.basligaGit(girdi.konum)
-                }
-                return dugme
-            }
-        }
+        else if editor?.hamGorunumEtkin == true {
+            // Aynı dosyanın ham görünümü: panel gizlenir, satırlar biçimliye dönüş için kalır.
+            konumlariGecersizKil(); gorunurluguGuncelle(); return
+        } else { yeni = [] }
+        satirlariEsitle(yeni)
         konumlarGecersiz = false
         gorunurluguGuncelle()
         if let editor {
@@ -219,6 +209,48 @@ final class LinuxIcindekiler {
             gtk_text_buffer_get_iter_at_mark(editor.tampon, &iter, gtk_text_buffer_get_insert(editor.tampon))
             etkinBasligiGuncelle(LinuxMetinDonusumu.konum(iter))
         }
+    }
+
+    /// Yalnız metni ya da düzeyi değişen aralığın satırları yeniden kurulur. Her tuş sonraki tüm
+    /// başlıkların konumunu kaydırır; konum satırda değil `girdiler`de durur, öğe kurdurmaz.
+    private func satirlariEsitle(_ yeni: [Girdi]) {
+        func ayni(_ a: Girdi, _ b: Girdi) -> Bool { a.seviye == b.seviye && a.metin.utf8.elementsEqual(b.metin.utf8) }
+        let ortak = min(girdiler.count, yeni.count)
+        var on = 0, arka = 0
+        while on < ortak, ayni(girdiler[on], yeni[on]) { on += 1 }
+        while arka < ortak - on, ayni(girdiler[girdiler.count - 1 - arka], yeni[yeni.count - 1 - arka]) { arka += 1 }
+        let eski = on..<(girdiler.count - arka), eklenecek = yeni[on..<(yeni.count - arka)]
+        guard !eski.isEmpty || !eklenecek.isEmpty else { girdiler = yeni; return }
+        etkinligiAyarla(nil)
+        for satir in satirlar[eski] { gtk_box_remove(nd_box(baslikKutusu), satir) }
+        var onceki = on > 0 ? satirlar[on - 1] : nil
+        var yeniSatirlar: [UnsafeMutablePointer<GtkWidget>] = []
+        var yeniParcalar: [(cizgi: UnsafeMutablePointer<GtkWidget>, ad: UnsafeMutablePointer<GtkWidget>)] = []
+        for girdi in eklenecek {
+            let (dugme, cizgi, ad) = basliksatiriUret(girdi)
+            gtk_box_insert_child_after(nd_box(baslikKutusu), dugme, onceki)
+            GtkKoprusu.sinyalBagla(UnsafeMutableRawPointer(dugme), "clicked") { [weak self] in
+                guard let self, let sira = self.satirlar.firstIndex(of: dugme) else { return }
+                self.basligaGit(self.girdiler[sira].konum)
+            }
+            yeniSatirlar.append(dugme); yeniParcalar.append((cizgi, ad)); onceki = dugme
+        }
+        satirlar.replaceSubrange(eski, with: yeniSatirlar)
+        satirParcalari.replaceSubrange(eski, with: yeniParcalar)
+        girdiler = yeni
+    }
+
+    /// Test: panel kutusundaki gerçek satırlar, sırasıyla (öğe, ad, konum).
+    var satirDokumu: [(oge: UnsafeMutablePointer<GtkWidget>, ad: String, konum: Int)] {
+        var sonuc: [(oge: UnsafeMutablePointer<GtkWidget>, ad: String, konum: Int)] = []
+        var cocuk = gtk_widget_get_first_child(baslikKutusu)
+        while let c = cocuk {
+            let sira = satirlar.firstIndex(of: c)
+            let ad = gtk_widget_get_tooltip_text(c)
+            sonuc.append((c, ad.map { String(cString: $0) } ?? "", sira.map { girdiler[$0].konum } ?? -1))
+            cocuk = gtk_widget_get_next_sibling(c)
+        }
+        return sonuc
     }
 
     /// macOS gibi yalnızca paragraf başındaki düzey geçerli; boş başlıklar atlanır.
@@ -270,7 +302,6 @@ final class LinuxIcindekiler {
         gtk_box_append(nd_box(kutu), ad)
         gtk_box_append(nd_box(kutu), cizgi)
         gtk_button_set_child(GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(dugme)), kutu)
-        gtk_box_append(nd_box(baslikKutusu), dugme)
         return (dugme, cizgi, ad)
     }
 
@@ -313,7 +344,7 @@ final class LinuxIcindekiler {
     }
 
     private func basligaGit(_ konum: Int) {
-        guard !konumlarGecersiz, let editor, editor.editorEtkin, konum < editor.belge.length else { return }
+        guard !konumlarGecersiz, let editor, editor.editorEtkin, konum < editor.belgeUzunlugu else { return }
         var iter = LinuxMetinDonusumu.iter(editor.tampon, konum)
         gtk_text_buffer_place_cursor(editor.tampon, &iter)
         let gorunum: UnsafeMutablePointer<GtkTextView> = GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(editor.metinGorunumu))
@@ -325,7 +356,7 @@ final class LinuxIcindekiler {
     /// Disk taraması yalnızca açılış/kayıtta; eski işler not değişiminde uygulanmaz.
     private func geriBaglantilariTazele() {
         bagNesli += 1
-        guard let editor, editor.editorEtkin, let hedef = editor.acikURL else { return }
+        guard let editor, editor.editorEtkin, let hedef = editor.notURL else { return }
         let nesil = bagNesli, eskiBaglar = bagOnbellegi, eskiSayfalar = sayfaOnbellegi
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let sonuc = Self.geriBagSonucu(hedef, eskiBaglar: eskiBaglar, eskiSayfalar: eskiSayfalar)
