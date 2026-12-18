@@ -13,7 +13,7 @@ final class TabloProgramatikTestleri: XCTestCase {
     private func bekle(_ kosul: () -> Bool) -> Bool {
         let son = Date().addingTimeInterval(3)
         repeat {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             if kosul() { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.002))
         } while Date() < son
@@ -23,7 +23,7 @@ final class TabloProgramatikTestleri: XCTestCase {
     private func pompala(_ sure: Double = 0.05) {
         let son = Date().addingTimeInterval(sure)
         repeat {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.002))
         } while Date() < son
     }

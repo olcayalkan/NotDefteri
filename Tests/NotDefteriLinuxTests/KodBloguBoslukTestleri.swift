@@ -16,8 +16,7 @@ final class KodBloguBoslukTestleri: XCTestCase {
         gtk_window_set_child(nd_window(pencere), widget)
         gtk_window_present(nd_window(pencere))
         for _ in 0..<30 {
-            while g_main_context_iteration(nil, 0) != 0 {}
-            g_usleep(5_000)
+            GrafikTestOrtami.beklemeDongusu(0.005)
         }
         func olc(_ metin: String) -> (y: Int32, boy: Int32, harf: GdkRectangle) {
             var iter = GtkKoprusu.iter(tampon, utf16: (adaptor.belge.string as NSString).range(of: metin).location)
@@ -40,8 +39,7 @@ final class KodBloguBoslukTestleri: XCTestCase {
         let enter = try XCTUnwrap(yapiEnterKurali(adaptor.belge, imlec: NSRange(location: konum, length: 0)))
         adaptor.degistir(enter.aralik, ile: enter.metin)
         for _ in 0..<30 {
-            while g_main_context_iteration(nil, 0) != 0 {}
-            g_usleep(5_000)
+            GrafikTestOrtami.beklemeDongusu(0.005)
         }
         XCTAssertEqual(olc("uc").boy, olc("iki").boy, "Eski son satır dış boşluğu taşımamalı")
         XCTAssertEqual(olc("bir").boy, bir.boy, "İlk satırın dış boşluğu korunmalı")

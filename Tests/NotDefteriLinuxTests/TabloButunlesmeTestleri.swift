@@ -10,7 +10,7 @@ final class TabloButunlesmeTestleri: XCTestCase {
     private func bekle(_ kosul: () -> Bool) -> Bool {
         let son = Date().addingTimeInterval(2)
         repeat {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             if kosul() { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.002))
         } while Date() < son
@@ -55,7 +55,7 @@ final class TabloButunlesmeTestleri: XCTestCase {
 
     private func olaylariIsle() {
         RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-        while g_main_context_iteration(nil, 0) != 0 {}
+        GrafikTestOrtami.glibDongusu()
     }
 
     func testHucreTiklamaDuzenlemeKayitGeriAlVeYenidenAcma() throws {
