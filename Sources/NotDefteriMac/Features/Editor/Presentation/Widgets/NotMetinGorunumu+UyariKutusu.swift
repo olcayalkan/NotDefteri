@@ -26,6 +26,9 @@ extension NotMetinGorunumu {
     func layoutManager(_ layoutManager: NSLayoutManager, paragraphSpacingBeforeGlyphAt glyphIndex: Int,
                        withProposedLineFragmentRect rect: NSRect) -> CGFloat {
         guard let depo = textStorage, depo.length > 0 else { return 0 }
+        // Belge sonundaki ekstra satır yeni boş paragraftır; bir önceki paragrafın kutu üst
+        // boşluğunu devralmaz. Devralınca imleç yazının 10 punto altında durup ilk tuşta sıçrıyordu.
+        guard glyphIndex < layoutManager.numberOfGlyphs else { return 0 }
         let konum = min(layoutManager.characterIndexForGlyph(at: glyphIndex), depo.length - 1)
         if rect.minY <= 0, !kKutuAnahtarlari.contains(where: { depo.attribute($0, at: konum, effectiveRange: nil) != nil }) { return 0 }
         return (depo.attribute(.paragraphStyle, at: konum, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacingBefore ?? 0

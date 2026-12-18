@@ -25,18 +25,22 @@ package extension Kutu {
         let ns = belge.string as NSString
         let yeni = NSMutableAttributedString(attributedString: belge.attributedSubstring(from: govde))
         kapat(yeni)
+        var kapanisEklendi = false
         if yeni.length > 0, !yeni.string.hasSuffix("\n") {
             // Kutuyu kapatan satır sonu görünmez işaretin parçası değildir.
             var oz = yeni.attributes(at: yeni.length - 1, effectiveRange: nil)
             oz[kBlokIsaretiAnahtari] = nil
             yeni.append(NSAttributedString(string: "\n", attributes: oz))
+            kapanisEklendi = true
         }
         let alt = NSMaxRange(kapsam)
         let altBosDuz = alt < belge.length && ns.character(at: alt) == 10 &&
             !(kKutuAnahtarlari + [kMetinBloguAnahtari, kBaslikSeviyesiAnahtari]).contains {
                 belge.attribute($0, at: alt, effectiveRange: nil) != nil }
         let hedef = kapsam.location + yeni.length
-        if !altBosDuz { yeni.append(NSAttributedString(string: "\n")) }
+        // Kapanış satırı zaten eklendiyse imleç onun sonundadır; boş satır daha eklenirse
+        // yazının altında fazladan satır kalır ve imleç belge sonundan bir önceki konuma düşer.
+        if !altBosDuz, !kapanisEklendi { yeni.append(NSAttributedString(string: "\n")) }
         return YapiEnterDegisimi(aralik: kapsam, metin: yeni, imlec: hedef, yazim: [:])
     }
 
