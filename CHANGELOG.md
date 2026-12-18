@@ -10,6 +10,9 @@ and this project adheres to
 
 ### Fixed
 
+- Linux: opening and resizing a large note no longer scans the whole text several times for tables; the first display of a 786 KB note drops from about 21 to 2 seconds in a debug build, and typing in it no longer triggers the same scan.
+- Linux: typing above a heading no longer rebuilds every row of the contents panel; only changed headings are redrawn.
+- Linux: parsing a note no longer leaks memory for every formatted piece of text, so memory stays flat when switching between views or searching in large notes.
 - Linux: the heading fold toggle is now a small borderless arrow in the left margin, centered on the heading, and no longer covers the heading text; clicking it folds and unfolds reliably, also in narrow windows.
 - Linux: the code block copy button sits inside the box in the top-right corner as an icon, and shows a check mark after copying.
 - Code blocks and callouts share one box rule (macOS and Linux): blank lines in the middle stay in the box, the third Enter on the last line leaves it and drops the trailing blank lines; Ctrl+Enter leaves from anywhere.
@@ -42,6 +45,7 @@ and this project adheres to
 
 ### Added
 
+- Linux: `.md` and `.txt` files can be opened with Not Defteri ("Open With", or `not dosya.md`) and edited in place without copying them into the notes folder. Markdown files have a formatted and a raw view (Ctrl+Shift+M). Saving changes only the edited bytes: the encoding (UTF-8 with or without BOM, UTF-16 with BOM), line endings (LF, CRLF, CR, mixed) and front matter are kept, and an unchanged file is never rewritten. A file changed or deleted by another program is not overwritten without asking; binary files and unknown encodings are refused without touching the file. Symbolic links, permissions and owner are kept. Page history, sub-pages and image insertion are off for these files.
 - Image cropping: dragging an image edge crops that side (left edge crops the left, top edge crops the top); dragging back restores the cropped part. Corners still resize proportionally. The crop is saved in Markdown as `{WxH kirp=x,y,w,h}` and shown on macOS, Linux and in HTML export.
 - macOS window placement: double-click the title bar to fill the screen and again to restore the previous size and position; drag a window to a screen edge or corner to snap it to a half or quarter.
 - Home page: live clock under the date, larger and clearer page cards, centered "Home" title in the sidebar and animated card layout when the window is resized.

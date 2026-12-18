@@ -7,6 +7,69 @@ import NotDefteriCekirdek
 enum LinuxDiyalog {
     typealias Ust = UnsafeMutablePointer<GtkWidget>
 
+    private static var bekleyenIslemler: [() -> Void] = []
+    private static var acikSecici = 0
+    private static var kontrolPlanlandi = false
+
+    /// Görünür bir modal pencere ya da yerel dosya seçici varsa işlem kapanana kadar FIFO'da
+    /// bekler; yoksa aynı çağrıda hemen çalışır. Yoklama zamanlayıcısı kurulmaz: pencere
+    /// `unmap` olduğunda veya seçici yanıt verdiğinde ana döngüde yeniden denetlenir.
+    static func modalKapaninca(_ devam: @escaping () -> Void) {
+        guard modalVarMi() || acikSecici > 0 else {
+            devam()
+            return
+        }
+        bekleyenIslemler.append(devam)
+        modalKancalariniKur()
+    }
+
+    private static func modalVarMi() -> Bool {
+        guard let model = gtk_window_get_toplevels() else { return false }
+        for sira in 0..<g_list_model_get_n_items(model) {
+            guard let oge = g_list_model_get_item(model, sira) else { continue }
+            defer { g_object_unref(oge) }
+            if modalPencereMi(oge) { return true }
+        }
+        return false
+    }
+
+    private static func modalPencereMi(_ oge: UnsafeMutableRawPointer) -> Bool {
+        let pencere = oge.assumingMemoryBound(to: GtkWindow.self)
+        guard gtk_window_get_modal(pencere) != 0 else { return false }
+        return gtk_widget_get_visible(oge.assumingMemoryBound(to: GtkWidget.self)) != 0
+    }
+
+    /// Aynı pencereye her denetimde yeni sinyal bağlanmasın diye işaret nesne verisine yazılır.
+    private static func modalKancalariniKur() {
+        guard let model = gtk_window_get_toplevels() else { return }
+        for sira in 0..<g_list_model_get_n_items(model) {
+            guard let oge = g_list_model_get_item(model, sira) else { continue }
+            defer { g_object_unref(oge) }
+            guard modalPencereMi(oge) else { continue }
+            let nesne = oge.assumingMemoryBound(to: GObject.self)
+            guard g_object_get_data(nesne, "nd-modal-kapanma-kancasi") == nil else { continue }
+            g_object_set_data(nesne, "nd-modal-kapanma-kancasi", UnsafeMutableRawPointer(bitPattern: 1))
+            GtkKoprusu.sinyalBagla(oge, "unmap") { modalTetikle() }
+        }
+    }
+
+    private static func modalTetikle() {
+        guard !kontrolPlanlandi else { return }
+        kontrolPlanlandi = true
+        Platform.anaIsParcaciginda {
+            kontrolPlanlandi = false
+            modalDenetle()
+        }
+    }
+
+    private static func modalDenetle() {
+        while !bekleyenIslemler.isEmpty, acikSecici == 0, !modalVarMi() {
+            let devam = bekleyenIslemler.removeFirst()
+            devam()
+        }
+        if !bekleyenIslemler.isEmpty { modalKancalariniKur() }
+    }
+
     /// GtkMessageDialog (4.6'da AlertDialog yok). Yanıt, düğmenin 1'den başlayan sırasıdır;
     /// pencere kapatılırsa GTK_RESPONSE_DELETE_EVENT (negatif) gelir. İlk düğme varsayılandır.
     /// `kapandi`, yanıt gelmeden (üst pencere yok olurken) yok edilmede de çağrılır.
@@ -179,9 +242,12 @@ enum LinuxDiyalog {
             Platform.anaIsParcaciginda {
                 gtk_native_dialog_hide(yerel)
                 g_object_unref(dialog)
+                acikSecici -= 1
                 yanit(url)
+                modalDenetle()
             }
         }
+        acikSecici += 1
         gtk_native_dialog_show(yerel)
     }
 }

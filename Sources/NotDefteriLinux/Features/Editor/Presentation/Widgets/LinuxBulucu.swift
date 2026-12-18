@@ -407,7 +407,7 @@ private final class SayfaBulucusu {
         let bas = ns.range(of: "[[", options: .backwards)
         guard bas.location != NSNotFound else { return nil }
         guard let pencere, gtk_window_is_active(nd_window(pencere.pencere)) != 0,
-              editor.acikURL != nil, gtk_widget_has_focus(editor.metinGorunumu) != 0,
+              editor.notURL != nil, gtk_widget_has_focus(editor.metinGorunumu) != 0,
               gtk_text_view_get_editable(GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(editor.metinGorunumu))) != 0,
               GtkKoprusu.aynalamaHatasi(editor.tampon) == nil else { return nil }
         var kacis = bas.location
@@ -533,6 +533,7 @@ private final class SayfaBulucusu {
     private func baglariBoya() {
         guard let editor, editor.editorEtkin else { return }
         boyamayiSifirla()
+        guard editor.notURL != nil else { return } // Dış dosyada [[…]] sayfa bağı değildir.
         var bas = GtkTextIter(), son = GtkTextIter()
         gtk_text_buffer_get_bounds(editor.tampon, &bas, &son)
         editor.belgeyiOku { belge in
@@ -587,7 +588,7 @@ private final class SayfaBulucusu {
     private func boyamayiPlanla() {
         boyaNesli += 1
         boyaIptal?()
-        guard degisenBas != nil, editor?.acikURL != nil else { return }
+        guard degisenBas != nil, editor?.notURL != nil else { return }
         let nesil = boyaNesli, url = editor?.acikURL
         boyaIptal = Platform.zamanlayici(0.15) { [weak self] in
             guard let self, !self.kapandi, self.boyaNesli == nesil, self.editor?.acikURL == url else { return }
@@ -624,7 +625,7 @@ private final class SayfaBulucusu {
     }
 
     private func bagTiklandi(_ x: Double, _ y: Double) -> Bool {
-        guard !kapandi, diyalog == nil, let editor, editor.acikURL != nil,
+        guard !kapandi, diyalog == nil, let editor, editor.notURL != nil,
               GtkKoprusu.aynalamaHatasi(editor.tampon) == nil else { return false }
         let gorunum: UnsafeMutablePointer<GtkTextView> = GtkKoprusu.gtkIsaretci(UnsafeMutableRawPointer(editor.metinGorunumu))
         var bx: Int32 = 0, by: Int32 = 0, iter = GtkTextIter()

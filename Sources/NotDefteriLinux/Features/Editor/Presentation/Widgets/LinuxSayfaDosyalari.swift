@@ -80,7 +80,7 @@ private final class SayfaDosyalariAlani {
         nesil += 1
         guard let editor else { return }
         guncelle([])
-        guard editor.editorEtkin, let url = editor.acikURL else { return }
+        guard editor.editorEtkin, let url = editor.notURL else { return }
         let beklenen = nesil
         LinuxSayfaDosyalari.topla(klasor: sayfaKlasoru(url), kok: notlarKlasoru()) { [weak self] dosyalar in
             guard let self, self.nesil == beklenen, self.editor?.acikURL == url else { return }
