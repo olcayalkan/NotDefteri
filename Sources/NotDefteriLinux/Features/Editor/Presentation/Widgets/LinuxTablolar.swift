@@ -82,8 +82,15 @@ enum LinuxTablolar {
     static func tabloOlabilirMi(_ metin: String) -> Bool {
         var metin = metin
         return metin.withUTF8 { baytlar in
-            guard let bas = baytlar.baseAddress else { return false }
-            return memmem(bas, baytlar.count, "┌", 3) != nil
+            // memmem GNU uzantısıdır; Ubuntu 22.04'ün Glibc modülünde görünmez. "┌" = E2 94 8C.
+            guard var yer = UnsafeRawPointer(baytlar.baseAddress) else { return false }
+            let son = yer + baytlar.count
+            while son - yer >= 3, let aday = memchr(yer, 0xE2, son - yer - 2) {
+                let konum = UnsafeRawPointer(aday)
+                if memcmp(konum, "┌", 3) == 0 { return true }
+                yer = konum + 1
+            }
+            return false
         }
     }
 

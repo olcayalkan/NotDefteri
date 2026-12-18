@@ -477,6 +477,8 @@ final class DisDosyaArayuzTestleri: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(bas), 1)
         XCTAssertFalse(LinuxTablolar.tabloOlabilirMi(""))
         XCTAssertFalse(LinuxTablolar.tabloOlabilirMi("│ ─"))
+        for metin in ["┌", "a┌", "┐┌", "’—┌"] { XCTAssertTrue(LinuxTablolar.tabloOlabilirMi(metin), metin) }
+        for metin in ["a", "ab", "┐", "┐└", "’"] { XCTAssertFalse(LinuxTablolar.tabloOlabilirMi(metin), metin) }
         XCTAssertTrue(LinuxTablolar.tabloOlabilirMi(NSMutableString(string: "a┌b") as String))
     }
 
