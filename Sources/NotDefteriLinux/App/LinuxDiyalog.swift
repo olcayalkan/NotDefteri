@@ -70,6 +70,12 @@ enum LinuxDiyalog {
         if !bekleyenIslemler.isEmpty { modalKancalariniKur() }
     }
 
+    /// GDK pencere kapatma isteğini ana döngüye dönene kadar tamponda tutar. Yanıt işleyicisi uzun sürerse
+    /// (büyük dosya yükleme) diyalog ekranda ve odakta kalır, basılan tuşlar ona gidip kaybolurdu (#87).
+    private static func kapanmayiGonder() {
+        if let ekran = gdk_display_get_default() { gdk_display_flush(ekran) }
+    }
+
     /// GtkMessageDialog (4.6'da AlertDialog yok). Yanıt, düğmenin 1'den başlayan sırasıdır;
     /// pencere kapatılırsa GTK_RESPONSE_DELETE_EVENT (negatif) gelir. İlk düğme varsayılandır.
     /// `kapandi`, yanıt gelmeden (üst pencere yok olurken) yok edilmede de çağrılır.
@@ -104,6 +110,7 @@ enum LinuxDiyalog {
             Platform.anaIsParcaciginda {
                 defer { g_object_unref(nesne) }
                 gtk_window_destroy(nd_window(widget))
+                kapanmayiGonder()
                 kapat()
                 yanit(Int(secilen))
             }
@@ -241,6 +248,7 @@ enum LinuxDiyalog {
             // Seçici sinyal içinde bırakılmaz; çağıran referansı yanıttan sonra serbest kalır.
             Platform.anaIsParcaciginda {
                 gtk_native_dialog_hide(yerel)
+                kapanmayiGonder()
                 g_object_unref(dialog)
                 acikSecici -= 1
                 yanit(url)
