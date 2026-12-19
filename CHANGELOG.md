@@ -10,6 +10,7 @@ and this project adheres to
 
 ### Fixed
 
+- Linux: text typed while a large file loads after "Continue Without Saving" is no longer lost; the question closes at once instead of staying on screen and taking the keys until loading ends.
 - Linux: returning to the formatted view of a large Markdown file no longer creates a fold arrow for every heading in the file, only for those on screen; after an edit, the window freeze on a 786 KB file with 7,000 headings drops from about 14 to 8 seconds.
 - Linux: opening and resizing a large note no longer scans the whole text several times for tables; the first display of a 786 KB note drops from about 21 to 2 seconds in a debug build, and typing in it no longer triggers the same scan.
 - Linux: typing above a heading no longer rebuilds every row of the contents panel; only changed headings are redrawn.
