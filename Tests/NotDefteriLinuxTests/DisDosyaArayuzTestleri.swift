@@ -522,4 +522,39 @@ final class DisDosyaArayuzTestleri: XCTestCase {
         editor.dosyaAc(b); olaylariIsle()
         denetle(["Başka", "Üç"])
     }
+
+    /// Metin alanındaki katlama oklarını sayar (görünür ya da gizli).
+    private func okSayisi(_ bilesen: UnsafeMutablePointer<GtkWidget>) -> Int {
+        var sayi = gtk_widget_has_css_class(bilesen, "nd-katlama-oku") != 0 ? 1 : 0
+        var cocuk = gtk_widget_get_first_child(bilesen)
+        while let c = cocuk { sayi += okSayisi(c); cocuk = gtk_widget_get_next_sibling(c) }
+        return sayi
+    }
+
+    /// Yükleme sonrası ölçülmemiş satırlar 0 yükseklikte: bütün başlıklar görünür sayılıp her birine ok üretiliyor,
+    /// biçimli görünüme her dönüş bu okları tek tek taşıdığı için pencere donuyordu (#86).
+    func testKatlamaOklariEkranaSigacakKadarUretilir() throws {
+        let url = try dosya("buyuk.md", Data((0..<1500).map { "## Bölüm \($0)\n\nSatır \($0)\n\n" }.joined().utf8))
+        let (_, editor) = try ac(url)
+        func kareleriBekle() {
+            let son = Date().addingTimeInterval(1.5)
+            while Date() < son { olaylariIsle() }
+        }
+        kareleriBekle()
+        editor.gorunumuDegistir(); kareleriBekle()
+        editor.gorunumuDegistir()
+        XCTAssertTrue(editor.editorEtkin)
+        // Büyük dosyada kare, satır ölçümünden önce geliyor; aynı sıra burada elle kurulur.
+        let saat = try XCTUnwrap(gtk_widget_get_frame_clock(editor.metinGorunumu))
+        var deger = GValue()
+        g_value_init(&deger, gdk_frame_clock_get_type())
+        g_value_set_object(&deger, UnsafeMutableRawPointer(saat))
+        g_signal_emitv(&deger, g_signal_lookup("update", gdk_frame_clock_get_type()), 0, nil)
+        g_value_unset(&deger)
+        XCTAssertLessThan(okSayisi(editor.metinGorunumu), 150)
+        kareleriBekle()
+        let sayi = okSayisi(editor.metinGorunumu)
+        XCTAssertGreaterThan(sayi, 3)
+        XCTAssertLessThan(sayi, 150)
+    }
 }
