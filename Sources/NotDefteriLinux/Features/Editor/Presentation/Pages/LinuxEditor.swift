@@ -1025,7 +1025,9 @@ final class LinuxEditor {
             o[kBlokKimligiAnahtari] = kod["kimlik"] ?? ""
             o.removeValue(forKey: kKalinAnahtari)
             o.removeValue(forKey: kItalikAnahtari)
-        } else if icinde, o[kKodBloguAnahtari] != nil {
+        } else if o[kKodBloguAnahtari] != nil {
+            // Kutunun son satır sonundan sonrası (belge sonu) da kutunun dışıdır: Sol/Sağ ile
+            // dışarı dönünce önceki karakterin kod öznitelikleri yeni yazıya taşınmasın.
             for anahtar in [kKodBloguAnahtari, kKodBloguDiliAnahtari, kBlokKimligiAnahtari] + kFontAnahtarlari {
                 o.removeValue(forKey: anahtar)
             }
@@ -1089,6 +1091,7 @@ final class LinuxEditor {
         if tiklamaOncesi.contains(where: { $0(x, y) }) { return true }
         var bx: Int32 = 0, by: Int32 = 0
         gtk_text_view_window_to_buffer_coords(gorunum, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bx, &by)
+        if sonSatirinAltinaTiklandi(by) { return true }
         var iter = GtkTextIter()
         gtk_text_view_get_iter_at_location(gorunum, &iter, bx, by)
         let paragraf = ns.paragraphRange(for: NSRange(location: min(LinuxMetinDonusumu.konum(iter), ns.length), length: 0))
@@ -1104,6 +1107,60 @@ final class LinuxEditor {
         blokBiciminiUygula(blok, metne: yeni, aralik: NSRange(location: 0, length: yeni.length))
         blokDuzenle(paragraf, yeni: yeni, secim: secim, yazim: yazimOnceligi)
         return true
+    }
+
+    /// Son satırın altındaki boş alana tıklama, altına yazma niyetidir: imleç sona alınır ve
+    /// Enter'daki gibi yeni satır açılır. Son satır zaten satır sonuyla bitiyorsa normal tıklama işler.
+    func sonSatirinAltinaTiklandi(_ by: Int32) -> Bool {
+        guard editorEtkin, anlamsalBelge.length > 0 else { return false }
+        guard sonGorunurSatirinAltinda(by) else { return false }
+        // İmleç son görünür satırın hemen altına konur; sondaki boş satırlar yazının altında kalır.
+        let hedef = sonSatirAltinaTiklamaHedefi(anlamsalBelge)
+        LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: hedef, length: 0))
+        if ns.length > 0, ns.character(at: ns.length - 1) != 0x0A {
+            // Satır sonu yok: kutu içindeyse çık; değilse liste/alıntı devamı açmadan paragrafı
+            // kapatan satır sonunu ekle. `yazim` önceki karakterden paragraf özniteliklerini alır.
+            if kutudanCik() { return true }
+            yazimOnceligi = nil
+            gtk_text_buffer_insert_interactive_at_cursor(tampon, "\n", -1, 1)
+            return true
+        }
+        // Satır sonu zaten var: yeni satır açılmaz, yoksa tıklama başına satır çoğalır.
+        if kutuAltindakiBosSatiraGec() { return true }
+        if hedef < anlamsalBelge.length,
+           kKutuAnahtarlari.contains(where: { anlamsalBelge.attribute($0, at: hedef, effectiveRange: nil) != nil }) {
+            LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: anlamsalBelge.length, length: 0))
+        }
+        yazimOnceligi = [:]
+        return true
+    }
+
+    /// Mac: kutudanCik. Kutunun altında boş düz satır varsa oraya geçilir; yoksa kutunun dışına çıkılır.
+    private func kutudanCik() -> Bool { kutuAltindakiBosSatiraGec() || bloktaYeniSatir(koddanCik: true) }
+
+    private func kutuAltindakiBosSatiraGec() -> Bool {
+        guard secim.length == 0,
+              let hedef = kutuAltindakiBosSatirKonumu(anlamsalBelge, konum: secim.location) else { return false }
+        LinuxMetinDonusumu.secimiAyarla(tampon, NSRange(location: hedef, length: 0))
+        yazimOnceligi = [:]
+        return true
+    }
+
+    /// Son görünür karakterin satırının altında mı? Tamponun sonundaki boş satırlar da
+    /// satır yüksekliği kaplar; görsel olarak boş alan "metnin altı" sayılmalı.
+    private func sonGorunurSatirinAltinda(_ by: Int32) -> Bool {
+        guard anlamsalBelge.length > 0 else { return false }
+        var konum = anlamsalBelge.length - 1
+        while konum > 0 {
+            let c = ns.character(at: konum)
+            if c != 0x0A && c != 0x0D && c != 0x20 && c != 0x09 && c != 0x200B { break }
+            konum -= 1
+        }
+        var iter = GtkTextIter()
+        gtk_text_buffer_get_iter_at_offset(tampon, &iter, Int32(konum))
+        var ust: Int32 = 0, yukseklik: Int32 = 0
+        gtk_text_view_get_line_yrange(gorunum, &iter, &ust, &yukseklik)
+        return by > ust + yukseklik
     }
 
     // MARK: Biçim komutları (Mac: NotPenceresi+Bicimlendirme, NotMetinGorunumu+Bloklar)

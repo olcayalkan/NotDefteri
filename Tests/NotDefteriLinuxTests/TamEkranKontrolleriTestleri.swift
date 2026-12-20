@@ -21,9 +21,9 @@ final class TamEkranKontrolleriTestleri: XCTestCase {
     private func bekle(_ kosul: () -> Bool) -> Bool {
         let son = Date().addingTimeInterval(1.5)
         repeat {
-            for _ in 0..<20 { _ = g_main_context_iteration(nil, 0) }
+            for _ in 0..<20 { _ = GrafikTestOrtami.glibTuru() }
             if kosul() { return true }
-            g_usleep(5_000)
+            GrafikTestOrtami.beklemeDongusu(0.005)
         } while Date() < son
         return kosul()
     }
@@ -38,8 +38,7 @@ final class TamEkranKontrolleriTestleri: XCTestCase {
         kontroller.gorunurluguAyarla(tamEkran: true)
         gtk_window_present(nd_window(pencere))
         for _ in 0..<20 {
-            while g_main_context_iteration(nil, 0) != 0 {}
-            g_usleep(5_000)
+            GrafikTestOrtami.beklemeDongusu(0.005)
         }
         XCTAssertNotEqual(gtk_widget_get_mapped(kontroller.widget), 0)
         for dugme in [kontroller.cikisDugmesi, kontroller.kucultDugmesi, kontroller.kapatDugmesi] {

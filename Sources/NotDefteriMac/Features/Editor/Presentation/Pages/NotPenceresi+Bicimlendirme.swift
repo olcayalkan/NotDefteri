@@ -37,12 +37,14 @@ extension NotPenceresi {
             metinGorunumu.typingAttributes = degistir(metinGorunumu.typingAttributes, ac: !etkin(metinGorunumu.typingAttributes))
             return
         }
-        var tumuEtkin = true
-        depo.enumerateAttributes(in: secim) { oznitelikler, _, durdur in
-            // Görünmez blok işaretçisi ve ek biçimi taşımaz; aç/kapa kararını bozmasın.
-            guard oznitelikler[kBlokIsaretiAnahtari] as? Bool != true, oznitelikler[.attachment] == nil else { return }
-            if !etkin(oznitelikler) { tumuEtkin = false; durdur.pointee = true }
+        var parcalar: [SatirIciBicimParcasi] = []
+        depo.enumerateAttributes(in: secim) { oznitelikler, _, _ in
+            parcalar.append(SatirIciBicimParcasi(
+                etkin: etkin(oznitelikler),
+                blokIsaretiMi: oznitelikler[kBlokIsaretiAnahtari] as? Bool == true,
+                ekMi: oznitelikler[.attachment] != nil))
         }
+        let tumuEtkin = satirIciBicimTumuEtkin(parcalar: parcalar)
         let yeni = NSMutableAttributedString(attributedString: depo.attributedSubstring(from: secim))
         yeni.enumerateAttributes(in: NSRange(location: 0, length: yeni.length)) { oznitelikler, alt, _ in
             if oznitelikler[kBlokIsaretiAnahtari] as? Bool != true, oznitelikler[.attachment] == nil {

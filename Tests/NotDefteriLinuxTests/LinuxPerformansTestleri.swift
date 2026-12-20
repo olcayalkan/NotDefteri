@@ -95,12 +95,12 @@ final class LinuxPerformansTestleri: XCTestCase {
     private func pompala(_ ms: Double) {
         let son = simdiMs() + ms
         while simdiMs() < son {
-            if g_main_context_iteration(nil, 0) == 0 { usleep(300) }
+            if GrafikTestOrtami.glibTuru() == 0 { usleep(300) }
         }
     }
 
     private func bosalt() {
-        while g_main_context_iteration(nil, 0) != 0 {}
+        GrafikTestOrtami.glibDongusu()
     }
 
     @discardableResult
@@ -108,7 +108,7 @@ final class LinuxPerformansTestleri: XCTestCase {
         let son = simdiMs() + saniye * 1000
         while simdiMs() < son {
             if kosul() { return true }
-            if g_main_context_iteration(nil, 0) == 0 { usleep(500) }
+            if GrafikTestOrtami.glibTuru() == 0 { usleep(500) }
         }
         return kosul()
     }
@@ -140,7 +140,7 @@ final class LinuxPerformansTestleri: XCTestCase {
         gtk_widget_grab_focus(editor.metinGorunumu)
         let temizle: () -> Void = {
             gtk_window_destroy(nd_window(pencere.pencere))
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             g_object_unref(UnsafeMutableRawPointer(uygulama))
             try? FileManager.default.removeItem(at: klasor)
         }
@@ -783,7 +783,7 @@ Kaynak başlık
         while simdiMs() < son {
             if onizlemeMetni(g).contains("ORTAiki") { araGorundu = true }
             if onizlemeMetni(g).contains("ESKIbir") && yukleDugmesiAcik(g) { bitti = true; break }
-            if g_main_context_iteration(nil, 0) == 0 { usleep(500) }
+            if GrafikTestOrtami.glibTuru() == 0 { usleep(500) }
         }
         XCTAssertTrue(bitti, "Son seçim yüklenemedi: \(onizlemeMetni(g).prefix(100))")
         XCTAssertFalse(araGorundu, "Ara sürüm hiç yüklenmemeliydi")

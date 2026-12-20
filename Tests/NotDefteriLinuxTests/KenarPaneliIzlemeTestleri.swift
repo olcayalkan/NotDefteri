@@ -10,7 +10,7 @@ final class KenarPaneliIzlemeTestleri: XCTestCase {
     private func pompalama(_ sure: TimeInterval) {
         let son = Date().addingTimeInterval(sure)
         while Date() < son {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
         }
     }
@@ -18,7 +18,7 @@ final class KenarPaneliIzlemeTestleri: XCTestCase {
     private func bekle(_ kosul: () -> Bool, sure: TimeInterval = 5) -> Bool {
         let son = Date().addingTimeInterval(sure)
         while Date() < son {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
             if kosul() { return true }
         }
@@ -193,7 +193,7 @@ final class KenarPaneliIzlemeTestleri: XCTestCase {
         let son = Date().addingTimeInterval(5)
         var geldi = false
         while Date() < son {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             panel.sessizYenile()
             RunLoop.current.run(until: Date().addingTimeInterval(0.01))
             if panel.tumNotUrlListesi.contains(url) { geldi = true; break }

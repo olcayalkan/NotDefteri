@@ -252,6 +252,10 @@ final class NotMetinGorunumu: NSTextView {
         for range in ranges { katliAraligiAc(range.rangeValue) }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
         etkinSayfaBaginiGuncelle()
+        // Sol/Sağ ile kutunun son satır sonunun dışına dönünce AppKit önceki karakterin
+        // (kutunun) özniteliklerini taşır; buraya yazım kutu stilini/paragraf boşluğunu
+        // devralıp çerçeveyi bozmasın.
+        blokYaziminiGuncelle(secimiDuzenle: false)
     }
 
     override func scrollRangeToVisible(_ range: NSRange) {
@@ -602,8 +606,53 @@ final class NotMetinGorunumu: NSTextView {
                 return
             }
         }
+        if sonSatirinAltinaTiklandi(nokta) {
+            secimCubugunuGuncelle()
+            return
+        }
         super.mouseDown(with: event)
         secimCubugunuGuncelle()
+    }
+
+    /// Son satırın altındaki boş alana tıklama, altına yazma niyetidir: imleç sona alınır ve
+    /// Enter'daki gibi yeni satır açılır. Son satır zaten satır sonuyla bitiyorsa normal tıklama işler.
+    func sonSatirinAltinaTiklandi(_ nokta: NSPoint) -> Bool {
+        guard isEditable, !hasMarkedText(), let depo = textStorage, depo.length > 0 else { return false }
+        guard sonGorunurSatirinAltinda(nokta) else { return false }
+        // İmleç son görünür satırın hemen altına konur; sondaki boş satırlar yazının altında kalır.
+        let hedef = sonSatirAltinaTiklamaHedefi(depo)
+        setSelectedRange(NSRange(location: hedef, length: 0))
+        katlamaYeniSatirOncesi()
+        // Satır sonu yok: kutu içindeyse çık, değilse düz paragraf satırı aç (liste/alıntı devamı değil).
+        guard depo.mutableString.character(at: depo.length - 1) == 0x0A else {
+            if kutudanCik() { return true }
+            return sonaDuzSatirSonuEkle()
+        }
+        // Satır sonu zaten var: yeni satır açılmaz, yoksa tıklama başına satır çoğalır.
+        if kutuAltindakiBosSatiraGec() { return true }
+        if hedef < depo.length,
+           kKutuAnahtarlari.contains(where: { depo.attribute($0, at: hedef, effectiveRange: nil) != nil }) {
+            setSelectedRange(NSRange(location: depo.length, length: 0))
+        }
+        typingAttributes = [:]
+        scrollRangeToVisible(selectedRange())
+        return true
+    }
+
+    /// Son görünür karakterin satırının altında mı? `usedRect` sondaki boş satırları da kapsar;
+    /// boş satır görsel olarak boş alandır ve tıklama oraya "metnin altı" sayılmalı.
+    private func sonGorunurSatirinAltinda(_ nokta: NSPoint) -> Bool {
+        guard let duzen = layoutManager, let depo = textStorage, depo.length > 0 else { return false }
+        let ns = depo.mutableString
+        var konum = depo.length - 1
+        while konum > 0 {
+            let c = ns.character(at: konum)
+            if c != 0x0A && c != 0x0D && c != 0x20 && c != 0x09 && c != 0x200B { break }
+            konum -= 1
+        }
+        var satir = duzen.lineFragmentRect(forGlyphAt: duzen.glyphIndexForCharacter(at: konum), effectiveRange: nil)
+        satir.origin.y += textContainerOrigin.y
+        return nokta.y > satir.maxY
     }
 
     /// Kutuların tamamı ve komşu satırlar düzenleme bittikten sonra, ayrı ve yalnızca öznitelik

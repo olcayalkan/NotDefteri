@@ -12,8 +12,7 @@ final class PopoverTestleri: XCTestCase {
     private func olaylariIsle() {
         // Frame clock yerleşimlerine de fırsat tanı; bekleme üst sınırı 150 ms.
         for _ in 0..<30 {
-            while g_main_context_iteration(nil, 0) != 0 {}
-            g_usleep(5_000)
+            GrafikTestOrtami.beklemeDongusu(0.005)
         }
     }
 
