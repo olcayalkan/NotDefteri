@@ -9,7 +9,7 @@ import NotDefteriCekirdek
 final class TasiSiraKaydiTestleri: XCTestCase {
     private func olaylariIsle() {
         for _ in 0..<3 {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.001))
         }
     }
@@ -65,7 +65,7 @@ final class TasiSiraKaydiTestleri: XCTestCase {
         // `tasi` yolu güncel ağaç üzerinden çalışır; arka plan taramasının bitmesini bekle.
         for _ in 0..<300 where !panel.tumNotUrlListesi.contains(kaynakIcerik) {
             olaylariIsle()
-            g_usleep(10_000)
+            GrafikTestOrtami.beklemeDongusu(0.01)
         }
         XCTAssertTrue(panel.tumNotUrlListesi.contains(kaynakIcerik), "Kaynak sayfa ağaçta bulunamadı.")
         let temizle: () -> Void = {
@@ -102,7 +102,7 @@ final class TasiSiraKaydiTestleri: XCTestCase {
                       "Sayfa hedefe taşınmalı.")
         for _ in 0..<100 where baslikliPencere("Sıralanamadı") == nil {
             olaylariIsle()
-            g_usleep(10_000)
+            GrafikTestOrtami.beklemeDongusu(0.01)
         }
         XCTAssertNotNil(baslikliPencere("Sıralanamadı"),
                         "Sıra kaydı yazılamayınca \"Sıralanamadı\" uyarısı çıkmalı.")

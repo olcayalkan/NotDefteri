@@ -14,8 +14,7 @@ private final class SecimBildirimSayaci {
 final class SecimKorumaTestleri: XCTestCase {
     private func olaylariIsle() {
         for _ in 0..<3 {
-            while g_main_context_iteration(nil, 0) != 0 {}
-            RunLoop.current.run(until: Date().addingTimeInterval(0.001))
+            GrafikTestOrtami.glibDongusu(0.001)
         }
     }
 

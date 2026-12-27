@@ -12,9 +12,11 @@ extension NotMetinGorunumu {
         return MetinBlogu(oznitelik: depo.attribute(kMetinBloguAnahtari, at: aralik.location, effectiveRange: nil))
     }
 
-    /// Yazım, görünüm işaretinin özniteliğini devralırsa kullanıcı metni kayıt dışında kalır.
+    /// Yalnızca yazım, görünüm işaretinin özniteliğini devralırsa kullanıcı metni kayıt dışında kalır.
     /// Yalnızca anlamsal anahtarlar düzenlenir; font/renk `typingAttributes` atamasında türetilir.
-    func blokYaziminiGuncelle() {
+    /// `secimiDuzenle`: imleç blok işaretinin içindeyse işaret sonrasına alınır (yazmadan önce);
+    /// seçim değişiminde (yön tuşları) yalnızca yazım öznitelikleri tazelenir, imleç oynatılmaz.
+    func blokYaziminiGuncelle(secimiDuzenle: Bool = true) {
         guard let depo = textStorage else { return }
         var oznitelikler = typingAttributes
         let oncekiBlok = MetinBlogu(oznitelik: oznitelikler[kMetinBloguAnahtari])
@@ -25,7 +27,7 @@ extension NotMetinGorunumu {
         if let blok = blok(aralik) {
             oznitelikler.merge(blok.oznitelikler) { _, yeni in yeni }
         } else {
-            for anahtar in [kMetinBloguAnahtari, kUyariKutusuAnahtari, kParagrafGeometrisiAnahtari] {
+            for anahtar in [kMetinBloguAnahtari, kUyariKutusuAnahtari, kParagrafGeometrisiAnahtari, kMarkdownKaynakAnahtari] {
                 oznitelikler.removeValue(forKey: anahtar)
             }
             if oncekiBlok?.tur == .uyari { oznitelikler.removeValue(forKey: kBlokKimligiAnahtari) }
@@ -54,7 +56,7 @@ extension NotMetinGorunumu {
             }
         }
         typingAttributes = oznitelikler
-        if selectedRange().length == 0, aralik.length > 0 {
+        if secimiDuzenle, selectedRange().length == 0, aralik.length > 0 {
             let isaret = blokIsaretiUzunlugu(depo, konum: aralik.location)
             if selectedRange().location < aralik.location + isaret {
                 setSelectedRange(NSRange(location: aralik.location + isaret, length: 0))
@@ -360,20 +362,28 @@ extension NotMetinGorunumu {
         yeni.append(NSAttributedString(string: "\n", attributes: duzYazim))
     }
 
+    /// Satır sonu zaten varsa tıklama satır çoğaltmaz, yoksa paragrafı kapatan satır sonu
+    /// eklenir ve imleç yeni düz paragrafa geçer; liste/alıntı devamı açılmaz.
+    func sonaDuzSatirSonuEkle() -> Bool {
+        guard isEditable, let depo = textStorage, depo.length > 0 else { return false }
+        // Satır sonu ait olduğu paragrafın özniteliklerini taşır (paragrafın parçasıdır),
+        // ama blok işareti/sahte boş kod satırı işareti satır sonuna geçmez.
+        var oznitelikler = depo.attributes(at: depo.length - 1, effectiveRange: nil)
+        oznitelikler.removeValue(forKey: kBlokIsaretiAnahtari)
+        oznitelikler.removeValue(forKey: kBosKodSatiriAnahtari)
+        blokDuzenle(NSRange(location: depo.length, length: 0),
+                    yeni: NSAttributedString(string: "\n", attributes: oznitelikler),
+                    secim: NSRange(location: depo.length + 1, length: 0),
+                    yazim: duzYazim)
+        return true
+    }
+
     /// Ctrl+Enter kutudan çıkar: altında zaten boş normal satır varsa imleç oraya geçer, yeni
     /// satır eklenmez (kutu eklenirken bırakılan boş satır her çıkışta çoğalmasın).
     func kutuAltindakiBosSatiraGec() -> Bool {
-        guard let depo = textStorage, selectedRange().length == 0, depo.length > 0 else { return false }
-        let konum = min(selectedRange().location, depo.length - 1)
-        let tumu = NSRange(location: 0, length: depo.length)
-        var kutu = NSRange()
-        guard depo.attribute(kKodBloguAnahtari, at: konum, longestEffectiveRange: &kutu, in: tumu) != nil ||
-              depo.attribute(kUyariKutusuAnahtari, at: konum, longestEffectiveRange: &kutu, in: tumu) != nil else { return false }
-        let alt = NSMaxRange(kutu)
-        guard alt < depo.length, (depo.string as NSString).character(at: alt) == 10,
-              !(kKutuAnahtarlari + [kMetinBloguAnahtari, kBaslikSeviyesiAnahtari]).contains(where: {
-                  depo.attribute($0, at: alt, effectiveRange: nil) != nil }) else { return false }
-        setSelectedRange(NSRange(location: alt, length: 0))
+        guard let depo = textStorage, selectedRange().length == 0,
+              let hedef = kutuAltindakiBosSatirKonumu(depo, konum: selectedRange().location) else { return false }
+        setSelectedRange(NSRange(location: hedef, length: 0))
         typingAttributes = duzYazim
         scrollRangeToVisible(selectedRange())
         return true

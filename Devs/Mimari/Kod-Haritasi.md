@@ -26,8 +26,9 @@ Bağımlılık yönü: `Uygulama → Pencere → KenarPanel → Gorunum → Ceki
 | Dosya | Satır | İçerik |
 |---|---|---|
 | `YapistirmaBicimlendirme.swift` | 159 | **Dış içeriği nota uydurma** — `disIcerigiNotBicimineCevir()` (RTF/HTML biçimini notun diline indirger), `disMetniNotBicimineCevir()`, `yapistirmaMetniniSadelestir()` |
+| `SonSatirTiklama.swift` | 38 | Son satırın altındaki boş alana tıklama hedefi: `sonSatirAltinaTiklamaHedefi()` (satır sonu varsa belge sonu, yoksa son görünür karakterin paragraf sonu) ve `kutuAltindakiBosSatirKonumu()` |
 | `MetinBlogu.swift` | 230 | Blok türü (iç liste girintisi sekme/boşluk, `girintiDuzeyi()`), uyarı kutusu başlığı/kimliği, girinti, kaynak öneki, paragraf öznitelikleri ve yerel liste numaralama |
-| `Kutu.swift` | 87 | Kod bloğu ve uyarı kutusunun ortak `Kutu` protokolü: sınır (`aralik`), `disariCik`, üçüncü Enter (`sonBosSatirlardanCik`); `KodKutusu` yalnızca `kapat` (çiti kapatma) override eder, `kKutuAnahtarlari`, `kutuyuBul` |
+| `Kutu.swift` | 91 | Kod bloğu ve uyarı kutusunun ortak `Kutu` protokolü: sınır (`aralik`), `disariCik`, üçüncü Enter (`sonBosSatirlardanCik`); `KodKutusu` yalnızca `kapat` (çiti kapatma) override eder, `kKutuAnahtarlari`, `kutuyuBul` |
 | `HtmlCevirici.swift` | 109 | Dışa aktarımda mevcut Markdown okuyucusundan kaçırılmış HTML, izinli href, gömülü PNG ve açık/koyu inline CSS üretimi |
 | `MarkdownCevirici.swift` | 847 | **Çift yönlü çevirici**: başlık/bloklar, satır içi biçimler, bağlantı/kod/wikilink, paragraf kaynak yazılışı; `sayfaMarkdownunuUret()` üstbilgiyle kaydeder; font yardımcıları; satır parçaları tek seferde birleşir (Linux'ta append karesel), bağ algılayıcı ön elemesi `bagIcerebilir()` |
 | `SayfaBaglantilari.swift` | 322 | Sayfa hedefi indeksi, Türkçe bulanık arama, ortak son açılanlar/açılma tarihleri ve değişim geri çağrısı, olmayan yolları düşürme, bağlantı çözümleme ve yeniden yazma; `kodBloguKapanisi()` düzenli ifade yerine satır taraması (kopya yok) |
@@ -54,14 +55,14 @@ Bağımlılık yönü: `Uygulama → Pencere → KenarPanel → Gorunum → Ceki
 | `ResimEki.swift` | 380 | `ResimEki`, `ResimEkiHucresi` — kenar o yönde çekiştirir, köşe oranlı büyütür, ⌥ ile kenar kırpar (`ResimTutamaci.surukle`) |
 | `BaslikCubugu.swift` | 195 | Özel pencere kontrolleri, tıklanabilir ata sayfa yolu; sayfa adı/yolu düğmelere eşit uzak alanda pencerenin ortasında |
 | `SayfaSecenekAlani.swift` | 41 | Editörün sol üstünde yalnızca düğme kadar (`genislik` 52 pt) alan; hover'da "•••" sayfa seçenekleri (Küçük yazı, dışa aktar, geçmiş) |
-| `NotMetinGorunumu+Bloklar.swift` | 490 | Blok kısayolları, Enter/Tab/Backspace, kutu/çizim; menü aynı paragraf/undo yolunu kullanır; `kutuSinirindaSil(ileri:)` kod/uyarı kutusunu dış satırla birleştirmez (geri/ileri, kelime ve satır silme) |
+| `NotMetinGorunumu+Bloklar.swift` | 500 | Blok kısayolları, Enter/Tab/Backspace, kutu/çizim; menü aynı paragraf/undo yolunu kullanır; `kutuSinirindaSil(ileri:)` kod/uyarı kutusunu dış satırla birleştirmez (geri/ileri, kelime ve satır silme) |
 | `NotMetinGorunumu+Sayfa.swift` | 62 | Artımlı kelime sayımı, kaynak puntoyu koruyan küçük yazı ölçeği |
 | `NotMetinGorunumu+SayfaBaglantilari.swift` | 284 | İmleç dışındaki bağın `[[ ]]` işaretlerini glif düzeyinde gizleme, ilk `[` emoji boşluğu (`etkinSayfaBagi`, `bagIsaretleri()`, `boundingBoxForControlGlyphAt`, katlamayla aynı glif temsilcisi); Değişen paragrafta bağlantı işaretleme, geçici renk, [[ tamamlayıcı, tıklama ve undo ile yeniden yazma |
 | `CopKutusuPaneli.swift` | 146 | Çöp popover’ı: önbellekte ad arama, sayfa/klasör simgesi ve göreli tarih, geri yükleme, kalıcı silme/boşaltma onayı |
 | `HizliBulucu.swift` | 204 | ⌘P ve [[ için ortak AppKit arama/listesi, üst yol ve klavye gezinmesi |
-| `NotMetinGorunumu+UyariKutusu.swift` | 207 | Görünür callout çizimi, yerel sınır düzeltme, renk menüsü ve sistem emoji paleti; kutu ortasından kopyalanan satıra başlık verme (`uyariDevaminiBasaCevir()`) |
+| `NotMetinGorunumu+UyariKutusu.swift` | 263 | Görünür callout çizimi, yerel sınır düzeltme, renk menüsü ve sistem emoji paleti; kutu ortasından kopyalanan satıra başlık verme (`uyariDevaminiBasaCevir()`) |
 | `KagitKaydirici.swift` | 20 | Oluk çizmeyen kaydırma çubuğu; kağıt zemininde beyaz şerit oluşmasın (sistem 'çubukları göster' ayarı) |
-| `NotMetinGorunumu.swift` | 945 | `NSTextView` alt sınıfı: görsel/pano işlemleri (tek satırlık kopya `satirIcineIndir()` ile bloğunu bırakır), slash tuşları, yüzen görünümler, bağlantı tıklaması ve satır içi sayfa bulucu |
+| `NotMetinGorunumu.swift` | 1210 | `NSTextView` alt sınıfı: görsel/pano işlemleri (tek satırlık kopya `satirIcineIndir()` ile bloğunu bırakır), slash tuşları, yüzen görünümler, bağlantı tıklaması ve satır içi sayfa bulucu |
 | `BlokMenusu.swift` | 253 | Türkçe filtreli blok ve uyarı rengi seçenekleri, klavye gezinmesi ve odağı koruyan çocuk panel |
 | `SecimCubugu.swift` | 34 | Seçim üzerinde altı biçim düğmesi; pencerenin biçim komutlarını çağırır |
 | `Tema.swift` | 111 | `Tema`, `temaListesi` (Sepya varsayılan; zeminler main renklerinin `kTemaZeminParlakligi` katı, kağıt başlık/panel `cerceve()` ile ek koyu), `aktifTema`, renk türetme, açık temada `kAcikTemaSimgeRengi`; `bagRengi()`/`bagOznitelikleri()` bağ görünümü, `tamamlananGorevRengi()` |

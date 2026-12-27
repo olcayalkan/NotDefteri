@@ -8,7 +8,7 @@ import NotDefteriCekirdek
 final class DiskEsitlemeTestleri: XCTestCase {
     private func olaylariIsle() {
         for _ in 0..<3 {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.001))
         }
     }

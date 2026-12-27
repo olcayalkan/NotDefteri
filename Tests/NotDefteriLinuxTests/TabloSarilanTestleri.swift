@@ -10,7 +10,7 @@ final class TabloSarilanTestleri: XCTestCase {
     private func bekle(_ kosul: () -> Bool) -> Bool {
         let son = Date().addingTimeInterval(3)
         repeat {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             if kosul() { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.002))
         } while Date() < son
@@ -110,7 +110,7 @@ final class TabloSarilanTestleri: XCTestCase {
         let oncekiBelge = editor.belge.string
         XCTAssertTrue(tusGonder(editor.metinGorunumu, tus: 0x7a, durum: GDK_CONTROL_MASK.rawValue))
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        while g_main_context_iteration(nil, 0) != 0 {}
+        GrafikTestOrtami.glibDongusu()
         XCTAssertEqual(editor.belge.string, oncekiBelge, "sarma geri alma adımı eklememeli")
 
         // Sarılmış hücrenin ikinci görsel satırına tıklama doğru hücreyi açar.
@@ -143,7 +143,7 @@ final class TabloSarilanTestleri: XCTestCase {
         // Girişi kapat; giriş kapalıyken tampon üzerinden sarılmış parçayı silip yaz.
         XCTAssertTrue(tusGonder(giris, tus: 0xff1b, durum: 0))
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        while g_main_context_iteration(nil, 0) != 0 {}
+        GrafikTestOrtami.glibDongusu()
         let bilgi2 = try XCTUnwrap(tabloBilgisi(editor.belge))
         let model2 = bilgi2.model
         let hucre11 = try XCTUnwrap(model2.hucre(satir: 1, sutun: 1))
@@ -221,7 +221,7 @@ final class TabloSarilanTestleri: XCTestCase {
     private func pompala(_ sure: Double = 0.03) {
         let son = Date().addingTimeInterval(sure)
         repeat {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.002))
         } while Date() < son
     }

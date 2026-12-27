@@ -47,16 +47,29 @@ final class IsaretciVeKutuTestleri: XCTestCase {
 
     func testKutudakiYaziSecilipSilinceKutuKalir() {
         for kod in [false, true] {
-            for tumSatir in [false, true] {
-                let e = kutuluEditor(kod: kod)
-                let ns = e.string as NSString
-                let abc = ns.range(of: "abc")
-                e.setSelectedRange(tumSatir ? ns.paragraphRange(for: abc) : abc)
-                e.deleteBackward(nil)
-                yaz(e, "x")
-                XCTAssertEqual(md(e), kod ? "Önce\n\n```swift\nx\n```\n\n" : "Önce\n\n> [!💡 sarı] x\n\n",
-                               "kod: \(kod), tüm satır: \(tumSatir)")
-            }
+            let e = kutuluEditor(kod: kod)
+            let abc = (e.string as NSString).range(of: "abc")
+            e.setSelectedRange(abc)
+            e.deleteBackward(nil)
+            yaz(e, "x")
+            XCTAssertEqual(md(e), kod ? "Önce\n\n```swift\nx\n```\n\n" : "Önce\n\n> [!💡 sarı] x\n\n",
+                           "kod: \(kod)")
+        }
+    }
+
+    /// Kutunun tamamı (görünmez işareti ve son satır sonuyla) seçilip silinince boş kutu kalmaz.
+    func testTamKutuSecilipSilininceBosKutuKalmaz() {
+        for kod in [false, true] {
+            let e = kutuluEditor(kod: kod)
+            let ns = e.string as NSString
+            let abc = ns.range(of: "abc")
+            e.setSelectedRange(ns.paragraphRange(for: abc))
+            e.deleteBackward(nil)
+            let anahtar = kod ? kKodBloguAnahtari : kUyariKutusuAnahtari
+            let tumu = NSRange(location: 0, length: e.textStorage!.length)
+            XCTAssertTrue(e.cerceveliBlokAraliklari(tumu, anahtar: anahtar).isEmpty,
+                          "kod: \(kod), boş kutu kaldı")
+            XCTAssertFalse(md(e).contains(kod ? "```" : "[!"), "kod: \(kod), markdown'da kutu kaldı")
         }
     }
 

@@ -1,7 +1,11 @@
 import XCTest
 import CGtk
 import Foundation
+#if canImport(Glibc)
 import Glibc
+#else
+import Darwin
+#endif
 import NotDefteriCekirdek
 @testable import NotDefteriLinux
 
@@ -10,7 +14,7 @@ import NotDefteriCekirdek
 final class KucukDuzeltmeTestleri: XCTestCase {
     private func olaylariIsle() {
         for _ in 0..<3 {
-            while g_main_context_iteration(nil, 0) != 0 {}
+            GrafikTestOrtami.glibDongusu()
             RunLoop.current.run(until: Date().addingTimeInterval(0.001))
         }
     }
@@ -52,12 +56,16 @@ final class KucukDuzeltmeTestleri: XCTestCase {
 
     /// Yalnız GLib döngüsü: ertelenmiş `degisiklikSonrasi` bildirimi gelmeden pano okuması bitsin.
     private func glibIsle() {
+        #if canImport(Darwin)
+        GrafikTestOrtami.beklemeDongusu(0.01)
+        #else
         for _ in 0..<200 {
             var calisti = false
             while g_main_context_iteration(nil, 0) != 0 { calisti = true }
             if !calisti { break }
             g_usleep(2_000)
         }
+        #endif
     }
 
     /// Panoya küçük bir GdkTexture koyar; doku ve pixbuf çağıranda bırakılır.
@@ -153,7 +161,12 @@ final class KucukDuzeltmeTestleri: XCTestCase {
     /// `uordblks` yedinci alan (56. bayt) olarak okunur.
     private func kullanilanBellek() -> Int {
         typealias Mallinfo2Fn = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer
-        guard let adres = Glibc.dlsym(nil, "mallinfo2") else {
+        #if canImport(Glibc)
+        let adres = Glibc.dlsym(nil, "mallinfo2")
+        #else
+        let adres = Darwin.dlsym(nil, "mallinfo2")
+        #endif
+        guard let adres else {
             XCTFail("mallinfo2 simgesi bulunamadı")
             return 0
         }
