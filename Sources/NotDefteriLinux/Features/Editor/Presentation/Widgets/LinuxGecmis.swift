@@ -13,7 +13,7 @@ enum LinuxGecmis {
         }
         let durumuGuncelle: () -> Void = { [weak pencere, weak editor] in
             guard let pencere else { return }
-            pencere.menuDurumu(yol, etkin: editor?.editorEtkin == true && editor?.acikURL != nil, isaretli: nil)
+            pencere.menuDurumu(yol, etkin: editor?.editorEtkin == true && editor?.notURL != nil, isaretli: nil)
         }
         editor.durumDegisti.append(durumuGuncelle)
         durumuGuncelle()
@@ -66,7 +66,7 @@ final class LinuxGecmisPenceresi {
     static func ac(pencere: LinuxPencere, editor: LinuxEditor) {
         if let acik { gtk_window_present(nd_window(acik.pencere)); return }
         editor.islemOncesi { [weak pencere, weak editor] in
-            guard let pencere, let editor, editor.editorEtkin, let url = editor.acikURL, acik == nil else { return }
+            guard let pencere, let editor, editor.editorEtkin, let url = editor.notURL, acik == nil else { return }
             let yeni = LinuxGecmisPenceresi(anaPencere: pencere, editor: editor, url: url)
             acik = yeni
             yeni.goster()

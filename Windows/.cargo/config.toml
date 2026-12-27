@@ -1,0 +1,4 @@
+# Windows portu, MSVC linker olmadan derlenebilsin diye GNU hedefini kullanır.
+# Bağlayıcı (gcc) PATH'te olmalıdır; `calistir.ps1` bunu kendisi ayarlar.
+[build]
+target = "x86_64-pc-windows-gnu"

@@ -14,7 +14,7 @@ enum LinuxDisaAktar {
             (["Düzen", "Markdown olarak kopyala"], nil, islem.kopyala)]
         for giris in girisler { pencere.menuEkle(giris.yol, kisayol: giris.kisayol, eylem: giris.eylem) }
         let durumuGuncelle = { [weak pencere, weak editor] in
-            let etkin = editor?.editorEtkin == true && editor?.acikURL != nil
+            let etkin = editor?.editorEtkin == true && editor?.notURL != nil
             for giris in girisler { pencere?.menuDurumu(giris.yol, etkin: etkin, isaretli: nil) }
         }
         editor.durumDegisti.append(durumuGuncelle)
@@ -35,7 +35,7 @@ private final class DisaAktarIslemi {
     private func sayfayiAl(_ devam: @escaping (LinuxPencere, MarkdownAktarimSayfasi) -> Void) {
         guard let editor, editor.editorEtkin else { return }
         editor.islemOncesi { [weak self, weak editor] in
-            guard let self, let pencere = self.pencere, let editor, editor.editorEtkin, let url = editor.acikURL else { return }
+            guard let self, let pencere = self.pencere, let editor, editor.editorEtkin, let url = editor.notURL else { return }
             do {
                 let sayfa = try MarkdownDisaAktar.oku(url)
                 // "Kaydetmeden Devam" seçildiyse çıktı eski disk sürümünden gelir; kullanıcı bir kez bilgilendirilir.

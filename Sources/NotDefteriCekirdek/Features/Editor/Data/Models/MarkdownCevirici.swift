@@ -2,6 +2,47 @@ import Foundation
 
 // MARK: - Markdown <-> Attributed String dönüşümü (kalın yazı + punto desteği)
 
+/// Linux corelibs'te NSAttributedString öznitelik tablosu nesne bırakılınca sızıyor; mutable
+/// nesneyi boşaltmak sızıntıyı önlüyor. macOS'ta da zararsız.
+package func gecici<T>(_ m: NSMutableAttributedString, _ islem: (NSMutableAttributedString) throws -> T) rethrows -> T {
+    defer { m.deleteCharacters(in: NSRange(location: 0, length: m.length)) }
+    return try islem(m)
+}
+
+/// Aralığın mutable kopyası: macOS'ta attributedSubstring, Linux'ta enumerateAttributes ile.
+package func kopya(_ kaynak: NSAttributedString, aralik: NSRange) -> NSMutableAttributedString {
+    #if os(macOS)
+    return NSMutableAttributedString(attributedString: kaynak.attributedSubstring(from: aralik))
+    #else
+    let ns = kaynak.string as NSString
+    let metin = aralik.length > 0 ? ns.substring(with: aralik) : ""
+    let sonuc = NSMutableAttributedString(string: metin)
+    if aralik.length > 0 {
+        kaynak.enumerateAttributes(in: aralik, options: []) { oznitelikler, alt, _ in
+            guard !oznitelikler.isEmpty else { return }
+            sonuc.setAttributes(oznitelikler,
+                                range: NSRange(location: alt.location - aralik.location, length: alt.length))
+        }
+    }
+    return sonuc
+    #endif
+}
+
+/// Metni ara nesne kurmadan doğrudan sona yazar: corelibs, boşaltılmış olsa bile her öznitelikli
+/// metin nesnesinden bir tablo kaydı sızdırıyor; büyük belgede her çözümleme on binlerce nesneydi.
+private func parcaEkle(_ sonuc: NSMutableAttributedString, _ metin: String,
+                       _ oznitelikler: [NSAttributedString.Key: Any]) {
+    guard !metin.isEmpty else { return }
+    let bas = sonuc.length
+    sonuc.replaceCharacters(in: NSRange(location: bas, length: 0), with: metin)
+    sonuc.setAttributes(oznitelikler, range: NSRange(location: bas, length: sonuc.length - bas))
+}
+
+private func parcaEkle(_ sonuc: NSMutableAttributedString, _ parca: NSMutableAttributedString) {
+    sonuc.append(parca)
+    parca.deleteCharacters(in: NSRange(location: 0, length: parca.length))
+}
+
 package func boyutSinirla(_ boyut: CGFloat) -> CGFloat {
     min(max(boyut, kMinYaziBoyutu), kMaksYaziBoyutu)
 }
@@ -252,7 +293,7 @@ private func kapanisVarMi(_ ns: NSString, sonrasinda baslangic: Int, aranan: Str
     return ns.range(of: aranan, options: [], range: kalanAralik).location != NSNotFound
 }
 
-private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlogu: MetinBlogu? = nil) -> NSAttributedString {
+private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlogu: MetinBlogu? = nil) -> NSMutableAttributedString {
     let sonuc = NSMutableAttributedString(string: "")
     let ns = NSString(string: metin)
     var kalin = false
@@ -281,7 +322,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
     }
     func tamponuBosalt() {
         guard !tampon.isEmpty else { return }
-        sonuc.append(NSAttributedString(string: String(utf16CodeUnits: tampon, count: tampon.count), attributes: yazimOznitelikleri()))
+        parcaEkle(sonuc, String(utf16CodeUnits: tampon, count: tampon.count), yazimOznitelikleri())
         tampon.removeAll(keepingCapacity: true)
     }
 
@@ -296,7 +337,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
             if let cozum = metinBlogunuCozumle(satir) {
                 tamponuBosalt()
                 blok = devamBlogu ?? cozum.blok
-                sonuc.append(blokIsaretiniUret(blok!))
+                parcaEkle(sonuc, blokIsaretiniUret(blok!))
                 i += cozum.uzunluk
                 satirBasi = false
                 continue
@@ -312,8 +353,8 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
                 i += isaretSayisi + 1
                 // Boş başlık da dosyada saklanabilsin; işaret ekranda görünmez.
                 if i == ns.length || ns.character(at: i) == 10 || ns.character(at: i) == 13 {
-                    sonuc.append(NSAttributedString(string: "\u{200B}", attributes: [
-                        kBaslikSeviyesiAnahtari: baslikSeviyesi, kBlokIsaretiAnahtari: true]))
+                    parcaEkle(sonuc, "\u{200B}", [
+                        kBaslikSeviyesiAnahtari: baslikSeviyesi, kBlokIsaretiAnahtari: true])
                 }
                 satirBasi = false
                 continue
@@ -348,7 +389,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
             oznitelikler[kBaglantiAnahtari] = ciplakBagURLsi(yazi) ?? bag.url
             #endif
             oznitelikler[kCiplakBagAnahtari] = true
-            sonuc.append(NSAttributedString(string: yazi, attributes: oznitelikler))
+            parcaEkle(sonuc, yazi, oznitelikler)
             i += NSString(string: yazi).length
             continue
         }
@@ -359,7 +400,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
                 tamponuBosalt()
                 var oznitelikler = yazimOznitelikleri()
                 oznitelikler[kKacisliKoseParantezAnahtari] = true
-                sonuc.append(NSAttributedString(string: "[", attributes: oznitelikler))
+                parcaEkle(sonuc, "[", oznitelikler)
             } else { tampon.append(ns.character(at: i + 1)) }
             i += 2; continue
         }
@@ -376,7 +417,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
                 }
                 var oznitelikler = yazimOznitelikleri()
                 oznitelikler[kSatirIciKodAnahtari] = true
-                sonuc.append(NSAttributedString(string: kod, attributes: oznitelikler))
+                parcaEkle(sonuc, kod, oznitelikler)
                 i = son.location + uzunluk
                 continue
             }
@@ -385,14 +426,14 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
             tamponuBosalt()
             var oznitelikler = yazimOznitelikleri()
             oznitelikler[kSayfaBagiAnahtari] = bag.hedef
-            sonuc.append(NSAttributedString(string: ns.substring(with: bag.aralik), attributes: oznitelikler))
+            parcaEkle(sonuc, ns.substring(with: bag.aralik), oznitelikler)
             i = NSMaxRange(bag.aralik)
             continue
         }
         if ns.character(at: i) == 91, i == 0 || ns.character(at: i - 1) != 33,
            let (etiketMetni, url, uzunluk) = metinBaginiCozumle(ns, baslangic: i) {
             tamponuBosalt()
-            let etiket = NSMutableAttributedString(attributedString: satiriAttributedStringeCevir(etiketMetni, taban: taban))
+            let etiket = satiriAttributedStringeCevir(etiketMetni, taban: taban)
             let aralik = NSRange(location: 0, length: etiket.length)
             let dis = yazimOznitelikleri()
             etiket.enumerateAttributes(in: aralik) { ic, alt, _ in
@@ -409,7 +450,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
             }
             if baslikSeviyesi > 0 { etiket.addAttribute(kBaslikSeviyesiAnahtari, value: baslikSeviyesi, range: aralik) }
             if let blok { etiket.addAttributes(blok.oznitelikler, range: aralik) }
-            sonuc.append(etiket)
+            parcaEkle(sonuc, etiket)
             i += uzunluk
             continue
         }
@@ -445,7 +486,7 @@ private func satiriAttributedStringeCevir(_ metin: String, taban: URL, devamBlog
                 let gorsel = NSMutableAttributedString(string: "\u{FFFC}", attributes: [kGorselAnahtari: ek])
                 if let blok { gorsel.addAttributes(blok.oznitelikler, range: NSRange(location: 0, length: gorsel.length)) }
                 if baslikSeviyesi > 0 { gorsel.addAttribute(kBaslikSeviyesiAnahtari, value: baslikSeviyesi, range: NSRange(location: 0, length: gorsel.length)) }
-                sonuc.append(gorsel)
+                parcaEkle(sonuc, gorsel)
                 i += uzunluk
                 continue
             }
@@ -586,35 +627,42 @@ package func ciplakBaglariIsaretle(_ metin: NSMutableAttributedString, aralik: N
 
 private func kanonikMarkdownUret(_ metin: NSAttributedString) -> String {
     var sonuc = ""
+    /// Tümünü kapsayan aralıkta ara kopya kurulmaz (çözümlemede her satır böyledir).
+    func parcayla(_ kaynak: NSAttributedString, _ aralik: NSRange, _ islem: (NSAttributedString) -> Void) {
+        if aralik.location == 0, aralik.length == kaynak.length { islem(kaynak) } else { gecici(kopya(kaynak, aralik: aralik)) { islem($0) } }
+    }
     metin.enumerateAttribute(kKodBloguAnahtari, in: NSRange(location: 0, length: metin.length)) { deger, aralik, _ in
-        let parca = metin.attributedSubstring(from: aralik)
-        if let sinirlar = deger as? [String: String] {
-            var govde = kodBloguGovdesi(parca)
-            let kapanis = sinirlar["kapanis"] ?? "```\n"
-            if !govde.isEmpty, !govde.hasSuffix("\n"), !kapanis.isEmpty { govde += "\n" }
-            var acilis = sinirlar["acilis"] ?? "```\n"
-            var son = kapanis
-            if !govde.isEmpty, !acilis.hasSuffix("\n") { acilis += "\n" }
-            if !son.isEmpty {
-                let eski = String(acilis.prefix { $0 == "`" })
-                let ayirac = kodAyiraci(govde, enAz: max(3, eski.count))
-                acilis = ayirac + acilis.dropFirst(eski.count)
-                son = ayirac + son.dropFirst(son.prefix { $0 == "`" }.count)
-            }
-            sonuc += acilis + govde + son
-        } else {
-            let ns = NSString(string: parca.string)
-            var konum = 0
-            while konum < ns.length {
-                let satir = ns.lineRange(for: NSRange(location: konum, length: 0))
-                let satirParcasi = parca.attributedSubstring(from: satir)
-                let yazi = satirMarkdownunuUret(satirParcasi)
-                let ortali = satirParcasi.length > 0 &&
-                    satirParcasi.attribute(kOrtaliAnahtari, at: 0, effectiveRange: nil) as? Bool == true
-                let onEk = MetinBlogu(oznitelik: satirParcasi.length > 0
-                    ? satirParcasi.attribute(kMetinBloguAnahtari, at: 0, effectiveRange: nil) : nil)?.markdownOnEki ?? ""
-                sonuc += ortali ? ortaliSatiriSar(yazi, onEk: onEk) : yazi
-                konum = NSMaxRange(satir)
+        parcayla(metin, aralik) { parca in
+            if let sinirlar = deger as? [String: String] {
+                var govde = kodBloguGovdesi(parca)
+                let kapanis = sinirlar["kapanis"] ?? "```\n"
+                if !govde.isEmpty, !govde.hasSuffix("\n"), !kapanis.isEmpty { govde += "\n" }
+                var acilis = sinirlar["acilis"] ?? "```\n"
+                var son = kapanis
+                if !govde.isEmpty, !acilis.hasSuffix("\n") { acilis += "\n" }
+                if !son.isEmpty {
+                    let eski = String(acilis.prefix { $0 == "`" })
+                    let ayirac = kodAyiraci(govde, enAz: max(3, eski.count))
+                    acilis = ayirac + acilis.dropFirst(eski.count)
+                    son = ayirac + son.dropFirst(son.prefix { $0 == "`" }.count)
+                }
+                sonuc += acilis + govde + son
+            } else {
+                let ns = NSString(string: parca.string)
+                func satiriYaz(_ satirParcasi: NSAttributedString) -> String {
+                    let yazi = satirMarkdownunuUret(satirParcasi)
+                    let ortali = satirParcasi.length > 0 &&
+                        satirParcasi.attribute(kOrtaliAnahtari, at: 0, effectiveRange: nil) as? Bool == true
+                    let onEk = MetinBlogu(oznitelik: satirParcasi.length > 0
+                        ? satirParcasi.attribute(kMetinBloguAnahtari, at: 0, effectiveRange: nil) : nil)?.markdownOnEki ?? ""
+                    return ortali ? ortaliSatiriSar(yazi, onEk: onEk) : yazi
+                }
+                var konum = 0
+                while konum < ns.length {
+                    let satir = ns.lineRange(for: NSRange(location: konum, length: 0))
+                    parcayla(parca, satir) { sonuc += satiriYaz($0) }
+                    konum = NSMaxRange(satir)
+                }
             }
         }
     }
@@ -690,7 +738,8 @@ package func markdownMetniUret(_ metin: NSAttributedString) -> String {
             let satir = ns.lineRange(for: NSRange(location: konum, length: 0))
             aralik = NSRange(location: konum, length: NSMaxRange(satir) - konum)
         }
-        let parca = metin.attributedSubstring(from: aralik)
+        let parca = kopya(metin, aralik: aralik)
+        defer { parca.deleteCharacters(in: NSRange(location: 0, length: parca.length)) }
         // Linux kutu tablosu: görsel modelle aynıysa kayıt/kopya kaynak Markdown'dan gider.
         // Görsel ayrılmışsa (programatik değişiklik modeli atladıysa) eski kaynak kullanılmaz;
         // önce parça geometrisiyle görselden kurtarılır, kurtarılamazsa ham görsel genel yolda
@@ -735,9 +784,9 @@ package func tabloUyumsuzlukVarMi(_ metin: NSAttributedString) -> Bool {
     metin.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: metin.length)) { _, alt, _ in
         guard !sonuc, alt.length > 0,
               let model = TabloModeli(oznitelik: metin.attribute(kTabloModeliAnahtari, at: alt.location, effectiveRange: nil)) else { return }
-        let parca = metin.attributedSubstring(from: alt)
-        if model.gorsel().metin != parca.string,
-           tabloModeliniGorseldenKurtar(model, gorselMetni: parca.string) == nil { sonuc = true }
+        let parca = (metin.string as NSString).substring(with: alt)
+        if model.gorsel().metin != parca,
+           tabloModeliniGorseldenKurtar(model, gorselMetni: parca) == nil { sonuc = true }
     }
     return sonuc
 }
@@ -802,7 +851,7 @@ private func tabloGorseliniKur(gorsel: TabloGorsel, kimlik: String, kaynak: Mark
         let tur = gorsel.satirTurleri[satir]
         parca.addAttribute(kTabloGorselAnahtari, value: kimlik, range: NSRange(location: 0, length: parca.length))
         parca.addAttribute(kTabloSatiriAnahtari, value: tur.rawValue, range: NSRange(location: 0, length: parca.length))
-        sonuc.append(parca)
+        parcaEkle(sonuc, parca)
         konum = NSMaxRange(aralik)
         satir += 1
     }
@@ -861,19 +910,26 @@ private final class AyristirmaOnbellegi {
 private let kOnbellekEnAzUzunluk = 4_000
 
 package func markdowndenAttributedStringUret(_ metin: String, taban: URL = notlarKlasoru()) -> NSAttributedString {
-    guard metin.utf8.count >= kOnbellekEnAzUzunluk else { return markdownuAyristir(metin, taban: taban) }
-    return ayristirmaOnbellegi.deger(metin, taban) { markdownuAyristir(metin, taban: taban) }
+    guard metin.utf8.count >= kOnbellekEnAzUzunluk else {
+        return markdownuParcaliAyristir(metin, taban: taban).belge
+    }
+    return ayristirmaOnbellegi.deger(metin, taban) { markdownuParcaliAyristir(metin, taban: taban).belge }
 }
 
-private func markdownuAyristir(_ metin: String, taban: URL) -> NSAttributedString {
+package func markdownuParcaliAyristir(_ metin: String, taban: URL) -> (belge: NSMutableAttributedString, sinirlar: [(kaynak: Int, belge: Int)]) {
     var parcalar: [NSAttributedString] = []
+    var sinirlar: [(kaynak: Int, belge: Int)] = []
+    var belgeUzunluk = 0
     let ns = NSString(string: metin)
     var konum = 0
     var uyari: MetinBlogu?
     while konum < ns.length {
         #if !os(macOS)
         if let tablo = tabloMarkdownParcasiniCoz(ns, baslangic: konum) {
-            parcalar.append(tabloGorseliniUret(tablo))
+            let parca = tabloGorseliniUret(tablo)
+            parcalar.append(parca)
+            belgeUzunluk += parca.length
+            sinirlar.append((kaynak: tablo.son, belge: belgeUzunluk))
             konum = tablo.son
             uyari = nil
             continue
@@ -903,38 +959,47 @@ private func markdownuAyristir(_ metin: String, taban: URL) -> NSAttributedStrin
                 kBlokKimligiAnahtari: sinirlar["kimlik"]!]
             parca = NSMutableAttributedString(string: "\u{200B}", attributes: oznitelikler)
             parca.addAttribute(kBlokIsaretiAnahtari, value: true, range: NSRange(location: 0, length: 1))
-            parca.append(NSAttributedString(string: ns.substring(with: NSRange(location: govdeBasi, length: govdeSonu - govdeBasi)), attributes: oznitelikler))
+            parcaEkle(parca, ns.substring(with: NSRange(location: govdeBasi, length: govdeSonu - govdeBasi)), oznitelikler)
             if govdeBasi == govdeSonu {
                 // Boş kodun sonraki paragrafla birleşmesini önler; dosyaya yazılmaz.
                 var bosSatir = oznitelikler
                 bosSatir[kBosKodSatiriAnahtari] = true
-                parca.append(NSAttributedString(string: "\n", attributes: bosSatir))
+                parcaEkle(parca, "\n", bosSatir)
             }
         } else if let ic = ortaliBlokSatiriIcerigi(yazi) {
-            parca = NSMutableAttributedString(attributedString: satiriAttributedStringeCevir(ic, taban: taban, devamBlogu: uyari))
+            parca = satiriAttributedStringeCevir(ic, taban: taban, devamBlogu: uyari)
             ciplakBaglariIsaretle(parca, aralik: NSRange(location: 0, length: parca.length))
             parca.addAttribute(kOrtaliAnahtari, value: true, range: NSRange(location: 0, length: parca.length))
         } else {
-            parca = NSMutableAttributedString(attributedString: satiriAttributedStringeCevir(yazi, taban: taban, devamBlogu: uyari))
+            parca = satiriAttributedStringeCevir(yazi, taban: taban, devamBlogu: uyari)
             ciplakBaglariIsaretle(parca, aralik: NSRange(location: 0, length: parca.length))
         }
         if parca.length == 0 {
             // Yalnızca biçim işaretinden oluşan son satır da kaynak yazılışını taşımalı.
-            parca.append(NSAttributedString(string: "\u{200B}", attributes: [
-                kBlokIsaretiAnahtari: true]))
+            parcaEkle(parca, "\u{200B}", [kBlokIsaretiAnahtari: true])
         }
         let kaynak = MarkdownKaynagi(metin: ns.substring(with: kaynakAraligi), kanonik: kanonikMarkdownUret(parca))
         parca.addAttribute(kMarkdownKaynakAnahtari, value: kaynak.oznitelikDegeri, range: NSRange(location: 0, length: parca.length))
         parcalar.append(parca)
+        belgeUzunluk += parca.length
         konum = NSMaxRange(kaynakAraligi)
+        sinirlar.append((kaynak: konum, belge: belgeUzunluk))
     }
-    return parcalariBirlestir(parcalar)
+    let birlesik = parcalariBirlestir(parcalar)
+    // Parçalar başka yerde tutulmuyor; öznitelik tablolarını bırakmadan boşalt.
+    for parca in parcalar {
+        if let mutable = parca as? NSMutableAttributedString {
+            mutable.deleteCharacters(in: NSRange(location: 0, length: mutable.length))
+        }
+    }
+    parcalar.removeAll()
+    return (birlesik, sinirlar)
 }
 
 /// Linux'ta (corelibs) her append tüm metnin UTF-16 uzunluğunu baştan sayıyordu; büyük not
 /// karesel açılıyordu. Orada metin tek seferde kurulur, öznitelikler sonra yazılır. AppKit'in
 /// append'i zaten doğrusal ve bu yoldan biraz hızlı.
-private func parcalariBirlestir(_ parcalar: [NSAttributedString]) -> NSAttributedString {
+private func parcalariBirlestir(_ parcalar: [NSAttributedString]) -> NSMutableAttributedString {
     #if os(macOS)
     let sonuc = NSMutableAttributedString()
     for parca in parcalar { sonuc.append(parca) }
@@ -1034,11 +1099,15 @@ package func kelimeleriSay(_ metin: String) -> Int {
     #endif
 }
 
+private let kBlokOnEkKacisDeseni = try! NSRegularExpression(
+    pattern: #"^ *(- |\* |> |---|\[ ?\] |#{1,3} |[0-9]+\. )"#)
+
 private func markdownKarakterleriniKacir(_ metin: String, riskli: Set<Character>, satirBasinda: Bool) -> String {
     let harfler = Array(metin)
     var blokIsareti = -1
     // Satır başındaki düz metin blok/başlık öneki gibi okunmasın: yalnızca ilk işaret kaçar.
-    if satirBasinda, metin.range(of: #"^ *(- |\* |> |---|\[ ?\] |#{1,3} |[0-9]+\. )"#, options: .regularExpression) != nil,
+    if satirBasinda,
+       kBlokOnEkKacisDeseni.firstMatch(in: metin, range: NSRange(location: 0, length: (metin as NSString).length)) != nil,
        let ilk = harfler.firstIndex(where: { $0 != " " }) {
         blokIsareti = harfler[ilk].isNumber ? harfler.firstIndex(of: ".") ?? -1 : ilk
     }

@@ -77,11 +77,28 @@ enum LinuxTablolar {
         yonetici.kur()
     }
 
+    /// Tablo görseli bu köşeyle başlar. `String.contains` büyük notta metni harf harf tarayıp her
+    /// açılışta, boyut değişiminde ve düzenlemede saniyeler harcıyordu; bayt araması yeter.
+    static func tabloOlabilirMi(_ metin: String) -> Bool {
+        var metin = metin
+        return metin.withUTF8 { baytlar in
+            // memmem GNU uzantısıdır; Ubuntu 22.04'ün Glibc modülünde görünmez. "┌" = E2 94 8C.
+            guard var yer = UnsafeRawPointer(baytlar.baseAddress) else { return false }
+            let son = yer + baytlar.count
+            while son - yer >= 3, let aday = memchr(yer, 0xE2, son - yer - 2) {
+                let konum = UnsafeRawPointer(aday)
+                if memcmp(konum, "┌", 3) == 0 { return true }
+                yer = konum + 1
+            }
+            return false
+        }
+    }
+
     /// Tabloların kimlik → sarma sınırı haritası (`0` sınırsız demektir). Geçmiş adımları,
     /// konumların hangi genişlikte kaydedildiğini taşır; geri alma o genişliği sessizce
     /// geri yükleyip adımı uyguladıktan sonra güncel sınıra yeniden sarar.
     static func sinirHaritasi(_ metin: NSAttributedString) -> [String: Int] {
-        guard (metin.string as NSString).contains("┌") else { return [:] }
+        guard tabloOlabilirMi(metin.string) else { return [:] }
         var sonuc: [String: Int] = [:]
         metin.enumerateAttribute(kTabloGorselAnahtari, in: NSRange(location: 0, length: metin.length)) { deger, alt, _ in
             guard let id = deger as? String,
@@ -184,7 +201,7 @@ enum LinuxTablolar {
     static func sessizSinirla(editor: LinuxEditor, donusum: (LinuxTabloKaydi) -> TabloModeli?) -> [(LinuxTabloKaydi, TabloModeli)] {
         guard editor.editorEtkin else { return [] }
         let belgeMetni = editor.belgeyiOku { $0.string }
-        guard belgeMetni.contains("┌") else { return [] }
+        guard tabloOlabilirMi(belgeMetni) else { return [] }
         var secimSimdi = LinuxMetinDonusumu.secim(editor.tampon)
         var uygulananlar: [(LinuxTabloKaydi, TabloModeli)] = []
         // Sağdan sola: değiştirilen tablonun solundaki aralıklar ve seçim konumları kaymaz.
@@ -877,7 +894,7 @@ private final class LinuxTabloYoneticisi {
         let oncekiMarkdown = tablo.model.markdown()
         guard tablo.model.hucreyiGuncelle(satir: satir, sutun: sutun, metin: metin) else { return }
         if tablo.model.markdown() == oncekiMarkdown {
-            kendiBelgesi = editor.belge.string
+            kendiBelgesi = editor.belgeMetni
             return
         }
         // Görsel, modelin taşıdığı sınırla kurulur; sınırsız tam yeniden ayrıştırma sarımı bozar.
@@ -886,7 +903,7 @@ private final class LinuxTabloYoneticisi {
         let alt = tablo.model.hucreAraligi(satir: satir, sutun: sutun) ?? NSRange(location: 0, length: 0)
         uygulaniyor = true
         editor.aralikDegistir(tablo.aralik, ile: yeni, secim: NSRange(location: tablo.aralik.location + alt.location, length: 0))
-        kendiBelgesi = editor.belge.string
+        kendiBelgesi = editor.belgeMetni
         uygulaniyor = false
         konumlandir()
     }
@@ -926,7 +943,7 @@ private final class LinuxTabloYoneticisi {
     }
     private func yenile() {
         guard let giris else { return }
-        if editor?.belge.string == kendiBelgesi { konumlandir(); return }
+        if editor?.belgeMetni == kendiBelgesi { konumlandir(); return }
         guard let tablo = etkin(), let metin = tablo.model.hucre(satir: satir, sutun: sutun) else { kapat(); return }
         if String(cString: gtk_editable_get_text(OpaquePointer(giris.widget))) != metin {
             // Metni ayarlamak imleci başa alır; ertelenmiş yenileme konumu bozmasın.
@@ -961,7 +978,7 @@ private final class LinuxTabloYoneticisi {
     /// düzenlendi saymaz, seçim ve kaydırma konumunu korur. Sınır değişmediyse hiçbir şey yapmaz.
     private func siniriUygula() {
         guard !sariliyor, !uygulaniyor, let editor, editor.editorEtkin, let sinir = enCokKarakterSutunu() else { return }
-        guard editor.belgeyiOku({ $0.string.contains("┌") }) else { return }
+        guard editor.belgeyiOku({ LinuxTablolar.tabloOlabilirMi($0.string) }) else { return }
         let dikeyAyar = gtk_scrollable_get_vadjustment(OpaquePointer(editor.metinGorunumu))
         let yatayAyar = gtk_scrollable_get_hadjustment(OpaquePointer(editor.metinGorunumu))
         let dikeyDeger = dikeyAyar.map { gtk_adjustment_get_value($0) } ?? 0
@@ -985,7 +1002,7 @@ private final class LinuxTabloYoneticisi {
             if fark != 0 { gtk_adjustment_set_value(dikeyAyar, dikeyDeger + fark) }
         }
         if let yatayAyar { gtk_adjustment_set_value(yatayAyar, yatayDeger) }
-        if giris != nil { kendiBelgesi = editor.belge.string }
+        if giris != nil { kendiBelgesi = editor.belgeMetni }
         konumlandir()
     }
 
@@ -1028,7 +1045,7 @@ private final class LinuxTabloYoneticisi {
             let islem = self.bekleyen
             self.bekleyen = nil
             guard let islem, let editor, !editor.yokEdildi, editor.editorEtkin,
-                  editor.acikURL == url, editor.nesil == nesil, editor.belge.string == islem.belge,
+                  editor.acikURL == url, editor.nesil == nesil, editor.belgeMetni == islem.belge,
                   let tablo = self.tablolar().first(where: { $0.kimlik == islem.kimlik }) else { return }
             if self.etkilesim == odakNesli {
                 self.ac(tablo, satir: islem.satir, sutun: islem.sutun, parcaIndeksi: islem.parca, tumunuSec: false)
@@ -1048,7 +1065,7 @@ private final class LinuxTabloYoneticisi {
         // A selection replacement emits delete then insert before GTK returns to its loop.
         // Both signals contribute to one model transaction while the buffer remains untouched.
         if var islem = bekleyen, islem.kimlik == tablo.kimlik,
-           islem.belge == editor.belge.string, let yer = islem.eklemeYeri {
+           islem.belge == editor.belgeMetni, let yer = islem.eklemeYeri {
             let ns = islem.metin as NSString
             let bas = min(yer, ns.length)
             islem.metin = ns.replacingCharacters(in: NSRange(location: bas, length: 0), with: metin)
@@ -1063,7 +1080,7 @@ private final class LinuxTabloYoneticisi {
         let yer = min(max(0, gorunenYer), ns.length)
         let yeni = ns.replacingCharacters(in: NSRange(location: yer, length: 0), with: metin)
         planla(BekleyenHucre(kimlik: tablo.kimlik, satir: bilgi.satir, sutun: bilgi.sutun, parca: bilgi.parcaIndeksi,
-                            metin: yeni, eklemeYeri: yer + (metin as NSString).length, belge: editor.belge.string))
+                            metin: yeni, eklemeYeri: yer + (metin as NSString).length, belge: editor.belgeMetni))
         return true
     }
     private func sil(_ aralik: NSRange) -> Bool {
@@ -1097,7 +1114,7 @@ private final class LinuxTabloYoneticisi {
         }
         let yeni = (eski as NSString).replacingCharacters(in: NSRange(location: basYer, length: silmeSonu - basYer), with: "")
         planla(BekleyenHucre(kimlik: tablo.kimlik, satir: basBilgi.satir, sutun: basBilgi.sutun, parca: basBilgi.parcaIndeksi,
-                            metin: yeni, eklemeYeri: basYer, belge: editor.belge.string))
+                            metin: yeni, eklemeYeri: basYer, belge: editor.belgeMetni))
         return true
     }
 }

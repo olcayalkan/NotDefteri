@@ -85,6 +85,11 @@ enum KayitSonucu: Equatable {
     case hata(String)
 }
 
+/// İşlem neden yapılmadı: kullanıcı vazgeçti mi, yoksa editör durumu değişip istek bayatladı mı?
+enum IslemIptali {
+    case kullanici, bayat
+}
+
 /// Yok olabilecek bir GTK penceresini sarkan işaretçi olmadan tutar (GObject zayıf işaretçisi).
 private final class ZayifUst {
     private let hucre = UnsafeMutablePointer<gpointer?>.allocate(capacity: 1)
@@ -105,8 +110,8 @@ private final class ZayifUst {
 /// macOS NotMetinGorunumu + NotPenceresi kayıt akışının B1 dilimi: açma, yazma, satır başı
 /// biçimleri, liste devamı, girinti, yapılacak kutusu, Ctrl+S/B/I/Z ve otomatik kayıt.
 final class LinuxEditor {
-    private weak var pencere: LinuxPencere?
-    private let kaydirma = gtk_scrolled_window_new()!
+    private(set) weak var pencere: LinuxPencere?
+    let kaydirma = gtk_scrolled_window_new()!
     /// Kaydırma alanını saran katman. GtkOverlay yalnızca ana çocuğunu ölçer; metin görünümünün
     /// overlay'leri ise görünümün en küçük genişliğine katılıp pencereyi büyütüyor/küçültmüyordu.
     /// Görünür alanı kaplaması gereken çizimler buraya eklenir.
@@ -114,14 +119,14 @@ final class LinuxEditor {
     let metinGorunumu = gtk_text_view_new()!
     private let gorunum: UnsafeMutablePointer<GtkTextView>
     let tampon: UnsafeMutablePointer<GtkTextBuffer>
-    private let adaptor: LinuxBelgeAdaptoru
-    private let kaydedici = NotKaydedici()
+    let adaptor: LinuxBelgeAdaptoru
+    let kaydedici = NotKaydedici()
     private let stil = gtk_css_provider_new()!
     /// Stilin eklendiği ekran. deinit pencere kapandıktan sonra çalışır; yok edilmiş TextView'dan
     /// ekran istemek "gtk_widget_get_display: assertion 'GTK_IS_WIDGET (widget)'" uyarısı veriyordu.
     private var stilEkrani: OpaquePointer?
-    private var mevcutURL: URL?
-    private var ustbilgi = SayfaUstbilgisi()
+    private(set) var mevcutURL: URL?
+    private(set) var ustbilgi = SayfaUstbilgisi()
     /// Ctrl+B gibi seçimsiz biçim komutlarının sonraki yazıma etkisi (NSTextView typingAttributes).
     private var yazimOnceligi: Oznitelikler?
     private var imlecIzlenmiyor = false
@@ -130,11 +135,11 @@ final class LinuxEditor {
     private var sessizBildirimBekliyor = false
     private var kaydiAtla = false
     /// `nesil` ve `url` kuyruğa girildiği andaki editör durumudur; değiştiyse işlem bayattır.
-    private typealias BekleyenIslem = (devam: () -> Void, iptal: () -> Void, ust: ZayifUst?, nesil: UInt, url: URL?)
+    private typealias BekleyenIslem = (devam: () -> Void, iptal: (IslemIptali) -> Void, ust: ZayifUst?, nesil: UInt, url: URL?)
     /// Diyalog açıkken gelen işlemler düşmez; diyalog kapanınca sırayla yeniden denenir (bayatlamadıysa).
     private var bekleyenIslemler: [BekleyenIslem] = []
     private var sonKayitHatasi: String?
-    private var bekleyenKayitHatasi: (url: URL, neden: String)?
+    var bekleyenKayitHatasi: (url: URL, neden: String)?
     /// Gösterilmemiş dış değişiklik bildirimleri; başka not açmak listeyi silmez.
     private var bekleyenCakismalar: [URL] = []
     private var cakismaDiyaloguAcik = false
@@ -157,15 +162,24 @@ final class LinuxEditor {
     /// İkinci değer editörün diskte olduğuna inandığı metindir; kancalar diski yeniden okumasın (TOCTOU).
     var notAcildi: [(URL, String?) -> Void] = []
     var acikURL: URL? { mevcutURL }
+    /// Notlar klasörü dışında, yerinde düzenlenen dosya açıksa durumu (LinuxEditor+DisDosya).
+    var disOturum: DisDosyaOturumu?
+    let hamMetin = LinuxHamMetin()
+    /// Açık belge bir notsa adresi. Geçmiş, sayfa dosyaları, görsel ekleme gibi not klasörüne yazan işler buna bakar.
+    var notURL: URL? { disOturum == nil ? mevcutURL : nil }
     /// Kopya dışarıdan NSMutableAttributedString'e çevrilse de esas belge değişmez.
     var belge: NSAttributedString { NSAttributedString(attributedString: adaptor.belge) }
     /// Ana döngüde kopyasız okuma; belgeyi saklamayın veya mutable türe çevirmeyin.
     func belgeyiOku<T>(_ oku: (NSAttributedString) -> T) -> T { oku(adaptor.belge) }
+    /// `belge` her çağrıda bütün belgeyi kopyalar (corelibs kopyanın tablosunu da geri vermez);
+    /// yalnız metin ya da uzunluk gerekiyorsa bunlar kullanılır.
+    var belgeMetni: String { adaptor.belge.string }
+    var belgeUzunlugu: Int { adaptor.belge.length }
     var sayfaUstbilgisi: SayfaUstbilgisi { ustbilgi }
     /// Kayıt başarısız olup kullanıcı "Kaydetmeden Devam" dediyse true kalır; disk sürümü eskidir.
     var kaydedilmemisDegisiklikVar: Bool { kaydedici.duzenlendiMi }
     private(set) var editorEtkin = false
-    private(set) var nesil: UInt = 0
+    var nesil: UInt = 0
     /// Belgenin diskten kaçıncı yüklenişi. Aynı not yeniden yüklenince de artar; eski belgenin
     /// konumlarını tutan eklentiler (geri alma geçmişi, katlama) bununla sıfırlanır.
     private(set) var yuklemeSayisi: UInt = 0
@@ -183,11 +197,11 @@ final class LinuxEditor {
     private var otomatikAdlandiriliyor = false
     /// Panelin adlandırma yolu (sıra kaydı, bağlar, açık dal); nil dönerse otomatik adlandırma bırakılır.
     var otomatikAdIstendi: ((URL, String) -> URL?)?
-    private var anaSayfaAcik = false
-    private var kayitHatasiBildirildi = false
-    private var diyalogAcik = false
+    private(set) var anaSayfaAcik = false
+    var kayitHatasiBildirildi = false
+    private(set) var diyalogAcik = false
 
-    private var anlamsalBelge: NSMutableAttributedString { adaptor.belge }
+    var anlamsalBelge: NSMutableAttributedString { adaptor.belge }
     private var ns: NSMutableString { adaptor.belge.mutableString }
     private var secim: NSRange { LinuxMetinDonusumu.secim(tampon) }
 
@@ -241,6 +255,7 @@ final class LinuxEditor {
         gtk_widget_set_vexpand(ustKatman, 1)
         gtk_widget_set_hexpand(ustKatman, 1)
         gtk_box_append(nd_box(pencere.editorYuvasi), ustKatman)
+        gtk_box_append(nd_box(pencere.editorYuvasi), hamMetin.widget)
     }
 
     private func sinyalleriBagla(_ pencere: LinuxPencere) {
@@ -298,6 +313,7 @@ final class LinuxEditor {
         // Pencere etkinleşince dış değişiklik denetlenir; pencere tarafı ana döngüye erteler.
         pencere.etkinlesti.append { [weak self] in self?.diskleEsitle() }
         menuleriKaydet(pencere)
+        disDosyaKur(pencere)
     }
 
     /// macOS Menu.swift Dosya/Düzen/Biçim öğeleri. Ctrl+Z/Y/B/I tuş kancalarında işlenir (Ctrl+Z/Y: LinuxGorseller);
@@ -321,6 +337,7 @@ final class LinuxEditor {
 
     /// Başlık çubuğu düğmeleri ve menü: editör etkin değilse (ana sayfa) işlem yapılmaz.
     func geriAlIstendi(ileri: Bool) {
+        if hamGorunumEtkin { hamMetin.geriAl(ileri: ileri); return }
         guard editorEtkin else { return }
         gtk_widget_grab_focus(metinGorunumu)
         geriAlYolu?(ileri)
@@ -380,35 +397,53 @@ final class LinuxEditor {
     /// `yenidenYukle`: aynı not açıkken de diskten okunur (Mac notuAc(yenidenYukle: true)); örneğin
     /// ana sayfadan yapılacak tamamlanınca dosya değiştiğinde. Önce tampon kaydedilir.
     func notuAc(_ url: URL, yenidenYukle: Bool = false, tamam: @escaping (Bool) -> Void) {
-        guard !diyalogAcik else { notSecimiBildir?(mevcutURL); tamam(false); return }
+        guard !diyalogAcik else { notSecimiBildir?(notURL); tamam(false); return }
         if url == mevcutURL, editorEtkin, !yenidenYukle {
             diskleEsitle()
             notSecimiBildir?(url); tamam(true); return
         }
         islemOncesi({ [weak self] in
             guard let self else { tamam(false); return }
-            if url == self.mevcutURL, !yenidenYukle {
-                self.diskleEsitle()
-                self.pencere?.icerigiGoster(anaSayfa: false)
-                self.notSecimiBildir?(url)
-                tamam(true)
-                return
-            }
-            tamam(self.ac(url))
-        }, iptal: { [weak self] in
-            self?.notSecimiBildir?(self?.mevcutURL)
+            self.notuAcKararli(url, yenidenYukle: yenidenYukle) { oldu, _ in tamam(oldu) }
+        }, iptal: { [weak self] _ in
+            self?.notSecimiBildir?(self?.notURL)
             tamam(false)
         })
     }
 
+    /// `islemOncesi` tamamlandıktan sonra notu açar; dosyaAc'ın not dalı burayı ortak kullanır.
+    func notuAcKararli(_ url: URL, yenidenYukle: Bool = false, tamam: @escaping (Bool, IslemIptali?) -> Void) {
+        guard !diyalogAcik else {
+            notSecimiBildir?(notURL)
+            tamam(false, .kullanici)
+            return
+        }
+        if url == mevcutURL, !yenidenYukle {
+            diskleEsitle()
+            pencere?.icerigiGoster(anaSayfa: false)
+            notSecimiBildir?(url)
+            tamam(true, nil)
+            return
+        }
+        tamam(ac(url), nil)
+    }
+
     /// İşlem ve tampon değişiklikleri her zaman sinyal dönüşünden sonra başlar.
     /// `ust`: kayıt uyarısının bağlanacağı pencere (işlemi başlatan modal pencere); yoksa ana pencere.
-    func islemOncesi(ust: LinuxDiyalog.Ust? = nil, _ devam: @escaping () -> Void) { islemOncesi(devam, iptal: {}, ust: ust) }
+    func islemOncesi(ust: LinuxDiyalog.Ust? = nil, _ devam: @escaping () -> Void) {
+        islemOncesi(devam, iptal: { (_: IslemIptali) in }, ust: ust)
+    }
 
-    private func islemOncesi(_ devam: @escaping () -> Void, iptal: @escaping () -> Void, ust: LinuxDiyalog.Ust? = nil) {
+    func islemOncesi(_ devam: @escaping () -> Void, iptal: @escaping () -> Void, ust: LinuxDiyalog.Ust? = nil) {
+        islemOncesi(devam, iptal: { (_: IslemIptali) in iptal() }, ust: ust)
+    }
+
+    func islemOncesi(_ devam: @escaping () -> Void, iptal: @escaping (IslemIptali) -> Void,
+                     ust: LinuxDiyalog.Ust? = nil) {
         let beklenen = nesil, kaydiAtla = kaydiAtla
         Platform.anaIsParcaciginda { [weak self] in
-            guard let self, self.nesil == beklenen else { iptal(); return }
+            guard let self else { iptal(.bayat); return }
+            guard self.nesil == beklenen else { iptal(.bayat); return }
             guard !self.diyalogAcik else {
                 self.bekleyenIslemler.append((devam, iptal, ust.map(ZayifUst.init), beklenen, self.mevcutURL))
                 return
@@ -423,7 +458,7 @@ final class LinuxEditor {
         let islemler = bekleyenIslemler
         bekleyenIslemler = []
         for islem in islemler {
-            guard nesil == islem.nesil, mevcutURL == islem.url else { islem.iptal(); continue }
+            guard nesil == islem.nesil, mevcutURL == islem.url else { islem.iptal(.bayat); continue }
             // Üst pencere kuyrukta beklerken yok olduysa ust nil olur ve ana pencere kullanılır.
             islemOncesi(islem.devam, iptal: islem.iptal, ust: islem.ust?.ust)
         }
@@ -431,7 +466,7 @@ final class LinuxEditor {
 
     @discardableResult
     private func ac(_ url: URL, sessiz: Bool = false) -> Bool {
-        defer { if !sessiz { notSecimiBildir?(mevcutURL) } }
+        defer { if !sessiz { notSecimiBildir?(notURL) } }
         let sayfa: Sayfa
         do {
             try notlarYolunuDogrula(url)
@@ -441,11 +476,19 @@ final class LinuxEditor {
             diyalog("Not açılamadı", (error as? Basarisizlik)?.mesaj ?? error.localizedDescription, dugmeler: ["Tamam"]) { _ in }
             return false
         }
-        let icerik = sayfa.ham
-        ustbilgi = sayfa.ustbilgi
+        disOturum = nil
+        hamMetin.yukle("")
+        belgeyiYukle(url, icerik: sayfa.ham, ustbilgi: sayfa.ustbilgi,
+                     belge: markdowndenAttributedStringUret(sayfa.govde, taban: sayfaKlasoru(url)), sessiz: sessiz)
+        return true
+    }
+
+    /// Not ve dış dosya aynı yoldan yüklenir; çağıran `disOturum`u önceden ayarlar.
+    func belgeyiYukle(_ url: URL, icerik: String, ustbilgi yeniUstbilgi: SayfaUstbilgisi, belge: NSAttributedString, sessiz: Bool) {
+        ustbilgi = yeniUstbilgi
         for kanca in notKapanmadanOnce { kanca() }
         imlecIzlenmiyor = true
-        adaptor.yukle(markdowndenAttributedStringUret(sayfa.govde, taban: sayfaKlasoru(url)))
+        adaptor.yukle(belge)
         var bas = GtkTextIter()
         gtk_text_buffer_get_start_iter(tampon, &bas)
         gtk_text_buffer_place_cursor(tampon, &bas)
@@ -459,25 +502,37 @@ final class LinuxEditor {
         bekleyenKayitHatasi = nil
         sonKayitHatasi = nil
         nesil &+= 1
-        editorEtkin = !anaSayfaAcik
+        etkinligiHesapla()
         if !sessiz { pencere?.icerigiGoster(anaSayfa: false) }
-        gtk_text_view_set_editable(gorunum, editorEtkin ? 1 : 0)
         if !sessiz { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(kaydirma)), 0) }
-        if !sessiz || !anaSayfaAcik { pencere?.basligiAyarla(sayfaYolu(url)) }
+        if !sessiz || !anaSayfaAcik { basligiYenile() }
         kenarlariAyarla()
         for kanca in notAcildi { kanca(url, icerik) }
         durumuBildir()
-        return true
+    }
+
+    /// Ham görünümde biçimli editör kapalıdır; biçim komutları ve eklentiler ona dokunmaz.
+    private func etkinligiHesapla() {
+        editorEtkin = mevcutURL != nil && !anaSayfaAcik && disOturum?.ham != true
+        gtk_text_view_set_editable(gorunum, editorEtkin ? 1 : 0)
+        let ham = disOturum?.ham == true
+        gtk_widget_set_visible(ustKatman, ham ? 0 : 1)
+        gtk_widget_set_visible(hamMetin.widget, ham ? 1 : 0)
     }
 
     /// Disk dışarıda değiştiyse ve kaydedilmemiş değişiklik yoksa sessizce yeniden yükler.
     /// Diğer sonuçlarda bir şey yapılmaz; silinen not yeniden oluşturulmaz.
     func diskleEsitle() {
         guard let url = mevcutURL, !yokEdildi else { return }
+        if disOturum != nil { disDosyayiEsitle(); return }
         guard BagimlilikKonteyneri.paylasilan.disDegisikligiDenetle(.init(url: url, kaydedici: kaydedici)) == .yenidenYukle else { return }
         let eskiImlec = secim.location
         let eskiKaydirma = gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(OpaquePointer(kaydirma)))
         guard ac(url, sessiz: true) else { return }
+        konumuGeriKoy(url, imlec: eskiImlec, kaydirma: eskiKaydirma)
+    }
+
+    func konumuGeriKoy(_ url: URL, imlec eskiImlec: Int, kaydirma eskiKaydirma: Double) {
         imlecIzlenmiyor = true
         // Yeni metinde aynı konum bir emojinin ortasına düşebilir; karakter başına çekilir.
         var imlec = min(eskiImlec, anlamsalBelge.length)
@@ -506,35 +561,39 @@ final class LinuxEditor {
     }
 
     /// GTK diyaloğu asenkrondur; yalnızca onaylanan işlem kayıt denetimini bir kez atlar.
-    func kaydetmedenDevam(_ islem: @escaping () -> Void) { kaydetmedenDevam(islem, iptal: {}) }
+    func kaydetmedenDevam(_ islem: @escaping () -> Void) {
+        kaydetmedenDevam(islem, iptal: { (_: IslemIptali) in })
+    }
 
-    private func kaydetmedenDevam(_ islem: @escaping () -> Void, iptal: @escaping () -> Void, ust: LinuxDiyalog.Ust? = nil) {
+    private func kaydetmedenDevam(_ islem: @escaping () -> Void, iptal: @escaping (IslemIptali) -> Void,
+                                  ust: LinuxDiyalog.Ust? = nil) {
         let beklenen = nesil
         let gosterildi = diyalog("Kaydetmeden devam edilsin mi?",
                 "Son değişiklikler kaydedilemedi. Devam ederseniz kaybolabilir.\n\nNeden: \(sonKayitHatasi ?? "Kayıt başarısız")",
                 dugmeler: ["İptal", "Kaydetmeden Devam"], ust: ust) { [weak self] secilen in
-            guard let self, self.nesil == beklenen, secilen == 2 else { iptal(); return }
+            // Kullanıcı "İptal" dediyse nesil değişmiş olsa bile bayat sayılıp yeniden sorulmaz.
+            guard secilen == 2 else { iptal(.kullanici); return }
+            guard let self, self.nesil == beklenen else { iptal(.bayat); return }
             self.kaydiAtla = true
             islem()
             self.kaydiAtla = false
-            self.notSecimiBildir?(self.mevcutURL)
+            self.notSecimiBildir?(self.notURL)
         }
-        if !gosterildi { iptal() }
+        if !gosterildi { iptal(.kullanici) }
     }
 
     func etkinligiAyarla(anaSayfa: Bool) {
         guard anaSayfaAcik != anaSayfa else { return }
         anaSayfaAcik = anaSayfa
-        editorEtkin = mevcutURL != nil && !anaSayfa
+        etkinligiHesapla()
         nesil &+= 1
         yazimOnceligi = nil
         if anaSayfa { kaydedici.bekleyeniIptalEt() }
-        gtk_text_view_set_editable(gorunum, editorEtkin ? 1 : 0)
         durumuBildir()
-        if editorEtkin, kaydedici.duzenlendiMi { kaydedici.zamanlayiciKur { [weak self] in self?.otomatikKaydet() } }
+        if editorEtkin || hamGorunumEtkin, kaydedici.duzenlendiMi { kaydedici.zamanlayiciKur { [weak self] in self?.otomatikKaydet() } }
     }
 
-    private func durumuBildir() { for kanca in durumDegisti { kanca() } }
+    func durumuBildir() { for kanca in durumDegisti { kanca() } }
 
     /// macOS gibi geri alınabilir tek adım ("Sayfa seçenekleri"); adım LinuxGorseller geçmişine girer.
     func ustbilgiyiDegistir(_ yeni: SayfaUstbilgisi) {
@@ -553,10 +612,10 @@ final class LinuxEditor {
 
     /// Gizli tampon da güncellenir; kullanıcının seçim/undo ve kaydedilmemiş gövdesi korunur.
     func baglariYenidenYaz(_ hedefler: [String: String]) {
-        guard let url = mevcutURL, !hedefler.isEmpty else { return }
+        guard let url = notURL, !hedefler.isEmpty else { return }
         kaydedici.bagYaziminiBenimse(hedefler, url: url)
         Platform.anaIsParcaciginda { [weak self] in
-            guard let self, self.mevcutURL != nil else { return }
+            guard let self, self.notURL != nil else { return }
             // Bekleyen aralık yoktur; dönüşüm o andaki açık/gizli belgeden yeniden hesaplanır.
             self.bagYaziminiUygula(hedefler)
         }
@@ -648,8 +707,10 @@ final class LinuxEditor {
     private func tamponuBosalt() {
         kaydedici.sifirla(sonYazilan: nil)
         mevcutURL = nil
+        disOturum = nil
+        hamMetin.yukle("")
         otomatikAdlandir = false
-        editorEtkin = false
+        etkinligiHesapla()
         nesil &+= 1
         ustbilgi = SayfaUstbilgisi()
         yazimOnceligi = nil
@@ -657,7 +718,6 @@ final class LinuxEditor {
         sonKayitHatasi = nil
         bekleyenKayitHatasi = nil
         adaptor.yukle(NSAttributedString(string: ""))
-        gtk_text_view_set_editable(gorunum, 0)
         pencere?.basligiAyarla([])
         notSecimiBildir?(nil)
         durumuBildir()
@@ -698,6 +758,7 @@ final class LinuxEditor {
 
     private func kaydetKomutu() {
         guard let url = mevcutURL else { return }
+        if disOturum != nil { disDosyaKaydetKomutu(url); return }
         diskleEsitle()
         if kaydet(url, bildir: true) == nil { otomatikAdiUygula() }
     }
@@ -720,7 +781,8 @@ final class LinuxEditor {
     }
 
     /// Sürüm geçmişi kayıttan sonra yazılır.
-    private func kaydetSonucu(_ url: URL, bildir: Bool) -> KayitSonucu {
+    func kaydetSonucu(_ url: URL, bildir: Bool) -> KayitSonucu {
+        if disOturum != nil { return disDosyayiKaydet(url, bildir: bildir) }
         if let neden = adaptor.aynalamaHatasi() { return .hata(kayitHatasi(neden, url: url, bildir: bildir)) }
         // Görselden kurtarılamayan uyumsuz tablo sessizce eski kaynakla yazılamaz; hata
         // gösterilir ve eski dosya korunur (kurtarılabilen uyumsuzluk markdownMetniUret'te gider).
@@ -794,15 +856,15 @@ final class LinuxEditor {
         }
     }
 
-    private func kayitHatasi(_ neden: String, url: URL, bildir: Bool) -> String {
+    func kayitHatasi(_ neden: String, url: URL, bildir: Bool) -> String {
         guard bildir, !kayitHatasiBildirildi else { return neden }
         if diyalogAcik {
             // Gösterilemeyen uyarı açık diyalog kapandıktan sonra sunulur.
             bekleyenKayitHatasi = (url, neden)
             return neden
         }
-        kayitHatasiBildirildi = diyalog("Not kaydedilemedi",
-                "\"\(sayfaAdi(url))\" diske yazılamadı. Yazdıklarınız pencerede duruyor; kapatmadan önce başka bir yere kopyalayın.\n\nNeden: \(neden)",
+        kayitHatasiBildirildi = diyalog(disOturum == nil ? "Not kaydedilemedi" : "Dosya kaydedilemedi",
+                "\"\(belgeAdi(url))\" diske yazılamadı. Yazdıklarınız pencerede duruyor; kapatmadan önce başka bir yere kopyalayın.\n\nNeden: \(neden)",
                 dugmeler: ["Tamam"]) { _ in }
         return neden
     }
@@ -827,8 +889,10 @@ final class LinuxEditor {
         }
     }
 
-    private func otomatikKaydet() {
+    func otomatikKaydet() {
         guard kaydedici.duzenlendiMi, let url = mevcutURL else { return }
+        // Dış değişiklik sorusu ekrandayken kullanıcı karar vermeden yazılmaz.
+        if disOturum != nil, diyalogAcik { kaydiYenidenDene(); return }
         if kaydet(url, bildir: true) == nil { otomatikAdiUygula() }
     }
 
@@ -841,6 +905,7 @@ final class LinuxEditor {
             return true
         }
         guard kaydedici.duzenlendiMi, let url = mevcutURL else { return false }
+        if disOturum != nil, diyalogAcik { return true } // Açık soru yanıtlanmadan pencere kapanmaz.
         kaydedici.bekleyeniIptalEt()
         guard let neden = kaydet(url, bildir: false) else {
             if !bekleyenCakismalar.isEmpty {
@@ -851,7 +916,7 @@ final class LinuxEditor {
             return false
         }
         diyalog("Kaydetmeden çıkılsın mı?",
-                "Not kaydedilemedi. Kaydetmeden çıkarsanız son değişiklikler kaybolacak.\n\nNeden: \(neden)",
+                "\(disOturum == nil ? "Not" : "Dosya") kaydedilemedi. Kaydetmeden çıkarsanız son değişiklikler kaybolacak.\n\nNeden: \(neden)",
                 dugmeler: ["Vazgeç", "Kaydetmeden Çık"]) { [weak self] secilen in
             guard secilen == 2, let self, let pencere = self.pencere else { return }
             self.kaydedici.temizIsaretle()
@@ -862,7 +927,7 @@ final class LinuxEditor {
 
     /// Tek diyalog kuralı: biri açıkken ikincisi gösterilmez (false). Yanıt, düğmenin 1'den başlayan sırasıdır.
     @discardableResult
-    private func diyalog(_ baslik: String, _ aciklama: String, dugmeler: [String], ust: LinuxDiyalog.Ust? = nil,
+    func diyalog(_ baslik: String, _ aciklama: String, dugmeler: [String], ust: LinuxDiyalog.Ust? = nil,
                          _ yanit: @escaping (Int) -> Void) -> Bool {
         guard !diyalogAcik, let pencere else { return false }
         diyalogAcik = true

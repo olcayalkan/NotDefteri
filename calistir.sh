@@ -6,20 +6,23 @@
 #   ./calistir.sh -r       release derle ve başlat
 #   ./calistir.sh -t       önce testleri çalıştır, geçerse başlat
 #   ./calistir.sh -d       baştan derle (temiz)
+#   ./calistir.sh dosya.md Linux: dosyayı kendi yerinde aç
 #
 # Linux'ta da aynı komut çalışır (GTK başlatıcısı Devs/Scripts/linux-calistir.sh'ye geçer).
 # Terminalde yalnızca `not` yazarak açmak için bir kez: ./Devs/Scripts/kisayol-kur.sh
 
 set -e
+# Göreli dosya yolları komutun verildiği klasöre göre çözülsün.
+export NOTDEFTERI_CAGRI_DIZINI="$PWD"
 cd "$(dirname "$0")"
 
 if [[ "$(uname -s)" == Linux ]]; then
     case "${1:-}" in
-      -r) set -- --release ;;
-      -d) echo "Temiz derleme..."; rm -rf .build; set -- ;;
+      -r) shift; set -- --release "$@" ;;
+      -d) echo "Temiz derleme..."; rm -rf .build; shift ;;
       -t) echo "Testler çalışıyor..."
           swift test > /dev/null 2>&1 || { echo "Testler başarısız, açılmıyor."; exit 1; }
-          set -- ;;
+          shift ;;
     esac
     exec ./Devs/Scripts/linux-calistir.sh "$@"
 fi

@@ -239,7 +239,7 @@ private final class LinuxGorselYoneticisi {
         var sinirlar: AdimSinirlari?
         if let editor {
             let onceki = editor.belgeyiOku { LinuxTablolar.sinirHaritasi($0) }
-            if !onceki.isEmpty || eski.string.contains("┌") || yeni.string.contains("┌") {
+            if !onceki.isEmpty || LinuxTablolar.tabloOlabilirMi(eski.string) || LinuxTablolar.tabloOlabilirMi(yeni.string) {
                 sinirlar = AdimSinirlari(onceki: onceki, eski: LinuxTablolar.sinirHaritasi(eski),
                                           yeni: LinuxTablolar.sinirHaritasi(yeni))
             }
@@ -391,6 +391,7 @@ private final class LinuxGorselYoneticisi {
         let uzunluk = editor.belgeyiOku { $0.length }
         guard aralik.location >= 0, aralik.length >= 0, NSMaxRange(aralik) <= uzunluk else { return false }
         do {
+            guard editor.notURL != nil else { throw GorselHatasi.metin("Notlar klasörü dışındaki dosyaya görsel eklenemez.") }
             let klasor = try hedefKlasor(url)
             let kaynaklar = try kaynaklar(deger)
             guard !kaynaklar.isEmpty else { throw GorselHatasi.metin("Yerel bir görsel dosyası seçin.") }

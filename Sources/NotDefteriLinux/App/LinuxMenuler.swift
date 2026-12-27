@@ -55,9 +55,10 @@ enum LinuxMenuler {
                         ("Yapıştır", "<Control>v", "clipboard.paste"), ("Tümünü Seç", "<Control>a", "selection.select-all")]
         for (ad, tetik, eylem) in eylemler {
             pencere.menuEkle(["Düzen", ad], kisayol: tetik, kisayoluKaydet: false) { [weak editor] in
-                guard let editor, editor.editorEtkin else { return }
-                gtk_widget_grab_focus(editor.metinGorunumu)
-                gtk_widget_activate_action_variant(editor.metinGorunumu, eylem, nil)
+                guard let editor, editor.editorEtkin || editor.hamGorunumEtkin else { return }
+                let hedef = editor.hamGorunumEtkin ? editor.hamMetin.metinGorunumu : editor.metinGorunumu
+                gtk_widget_grab_focus(hedef)
+                gtk_widget_activate_action_variant(hedef, eylem, nil)
             }
         }
     }

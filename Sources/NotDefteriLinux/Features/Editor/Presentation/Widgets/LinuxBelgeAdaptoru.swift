@@ -111,7 +111,9 @@ final class LinuxBelgeAdaptoru {
         GtkKoprusu.aynalamaHatasiniSifirla(tampon)
         programatik = true
         defer { programatik = false }
-        belge = NSMutableAttributedString(attributedString: anlamsal)
+        // Yeni mutable belge kurmak corelibs'te öznitelik tablosunu bırakmadan sızıntı üretiyordu;
+        // aynı nesnenin içeriği yeniden yazılır. Kaynak zaten kendisiyse kopyalama gerekmez.
+        if anlamsal !== belge { belge.setAttributedString(anlamsal) }
         bekleyen = nil
         gtk_text_buffer_begin_irreversible_action(tampon)
         gtk_text_buffer_set_text(tampon, "", -1)
@@ -163,7 +165,7 @@ final class LinuxBelgeAdaptoru {
         var bas = GtkTextIter(), son = GtkTextIter()
         gtk_text_buffer_get_bounds(tampon, &bas, &son)
         let gorunen = GtkKoprusu.dilim(tampon, bas: bas, son: son)
-        let beklenen = gorunumMetni(belge)
+        let beklenen = belge.string
         // Yalnızca karşılaştırma normalleşir; anlamsal belge ve dosya satır sonları korunur.
         func satirSonlari(_ metin: String) -> String {
             metin.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -421,11 +423,6 @@ final class LinuxBelgeAdaptoru {
     }
 
     // MARK: Görseller
-
-    /// get_slice anchor'ı U+FFFC olarak verir; görünüm ve belge aynı konumları taşır.
-    private func gorunumMetni(_ anlamsal: NSAttributedString) -> String {
-        anlamsal.string
-    }
 
     private func metniEkle(_ anlamsal: NSAttributedString, konuma iter: inout GtkTextIter) {
         let ns = anlamsal.string as NSString

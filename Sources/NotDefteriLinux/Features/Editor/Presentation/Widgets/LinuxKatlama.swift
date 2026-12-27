@@ -77,6 +77,7 @@ final class LinuxKatlama {
     private var fare: (Int32, Int32)?
     private var cizimGerekli = true
     private var sonKare = GdkRectangle()
+    private var sonBelgeBoyu = 0.0
     private var gorunumDegisiyor = false
     private var panoNesli = 0
     private static var sayfalar: [String: [String]] = [:]
@@ -206,7 +207,7 @@ final class LinuxKatlama {
         url = editor?.acikURL
         // Standartlaştırma yanında symlink de çözülür; kök dışı yol kalıcı anahtar olamaz.
         let kok = notlarKlasoru().standardizedFileURL.resolvingSymlinksInPath().path + "/"
-        yol = url.flatMap {
+        yol = editor?.notURL.flatMap {
             let tam = $0.standardizedFileURL.resolvingSymlinksInPath().path
             return tam.hasPrefix(kok) ? String(tam.dropFirst(kok.count)) : nil
         }
@@ -528,8 +529,10 @@ final class LinuxKatlama {
     private func isaretleriYerlestir() {
         var kare = GdkRectangle()
         gtk_text_view_get_visible_rect(gorunum, &kare)
-        guard cizimGerekli || kare.x != sonKare.x || kare.y != sonKare.y || kare.width != sonKare.width || kare.height != sonKare.height else { return }
-        cizimGerekli = false; sonKare = kare
+        // Satırlar yüklemeden sonra parça parça ölçülür; belge boyu değiştikçe işaretlerin yeri de değişir.
+        let belgeBoyu = gtk_scrollable_get_vadjustment(OpaquePointer(gorunum)).map { gtk_adjustment_get_upper($0) } ?? 0
+        guard cizimGerekli || belgeBoyu != sonBelgeBoyu || kare.x != sonKare.x || kare.y != sonKare.y || kare.width != sonKare.width || kare.height != sonKare.height else { return }
+        cizimGerekli = false; sonKare = kare; sonBelgeBoyu = belgeBoyu
         var ilk = GtkTextIter(), son = GtkTextIter()
         gtk_text_view_get_iter_at_location(gorunum, &ilk, kare.x, kare.y)
         gtk_text_view_get_iter_at_location(gorunum, &son, kare.x + kare.width, kare.y + kare.height)
@@ -540,6 +543,7 @@ final class LinuxKatlama {
             if konum(basliklar[orta].govde) < alt { sol = orta + 1 } else { sag = orta }
         }
         var kullanilan = 0
+        var kaplanan: Int32 = 0
         for baslik in basliklar.dropFirst(sol) {
             var bas = iter(baslik.bas)
             if gtk_text_iter_get_offset(&bas) > ust { break }
@@ -548,6 +552,10 @@ final class LinuxKatlama {
             if gtk_text_iter_compare(&b, &s) >= 0 { continue }
             var yer = GdkRectangle()
             gtk_text_view_get_iter_location(gorunum, &bas, &yer)
+            // Ölçülmemiş satır 0 yükseklikte sayıldığı için `ust` belgenin sonu olabilir; başlıkların kendi
+            // yüksekliği ekranı doldurunca dur, yoksa büyük belgede her başlığa işaret üretilir (#86).
+            if kaplanan > kare.height + yer.height { break }
+            kaplanan += max(1, yer.height)
             let isaret = kullanilan < isaretler.count ? isaretler[kullanilan] : isaretUret()
             kullanilan += 1; isaret.baslik = baslik
             let uzerinde = fare.map { $0.0 >= yer.x - kKatlamaOkBoyu - kKatlamaOkAraligi - 2 && $0.0 <= kare.x + kare.width && $0.1 >= yer.y && $0.1 < yer.y + yer.height } ?? false
@@ -609,7 +617,7 @@ private extension LinuxKatlama {
                 return
             }
             guard let (yazi, htmlMi) = sonuc else { gtk_widget_error_bell(editor.metinGorunumu); return }
-            let taban = sayfaKlasoru(url)
+            let taban = editor.belgeKlasoru ?? sayfaKlasoru(url)
             // GTK/editör nesnelerine yalnız ana iş parçacığında dokunulur; çeviri yalnız
             // önceden yakalanmış değerlerle (metin, kaynak, öznitelikler, taban) çalışır.
             func cevir() -> NSMutableAttributedString {

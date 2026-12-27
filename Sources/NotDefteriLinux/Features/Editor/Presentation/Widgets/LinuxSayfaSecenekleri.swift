@@ -44,7 +44,7 @@ final class LinuxSayfaSecenekleri {
 
     /// Sayfa açık ve düzenlenebilirken geçerlidir (ana sayfada editör gizli: ustbilgiyiDegistir reddeder).
     private func kucukYaziyiDegistir() {
-        guard let editor, editor.editorEtkin else { return }
+        guard let editor, editor.editorEtkin, editor.notURL != nil else { return }
         var bilgi = editor.sayfaUstbilgisi
         bilgi.yazi = bilgi.yazi == "kucuk" ? "" : "kucuk"
         editor.ustbilgiyiDegistir(bilgi)
@@ -54,7 +54,7 @@ final class LinuxSayfaSecenekleri {
     private func durumuYansit() {
         guard let pencere, let editor else { return }
         let bilgi = editor.sayfaUstbilgisi
-        let durum = (etkin: editor.editorEtkin, kucuk: bilgi.yazi == "kucuk")
+        let durum = (etkin: editor.editorEtkin && editor.notURL != nil, kucuk: bilgi.yazi == "kucuk")
         guard sonDurum?.etkin != durum.etkin || sonDurum?.kucuk != durum.kucuk else { return }
         sonDurum = durum
         pencere.menuDurumu(Self.yaziYolu, etkin: durum.etkin, isaretli: durum.kucuk)

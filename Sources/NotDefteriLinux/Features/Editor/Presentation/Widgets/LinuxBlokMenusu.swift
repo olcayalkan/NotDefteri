@@ -352,7 +352,7 @@ final class LinuxDuzenlemeAraclari {
             guard slash != kapatilanSlash else { menuKapat(); return false }
             guard sorgu.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { menuKapat(); return false }
             let sade = aramaIcinSadelestir(sorgu)
-            let yeni = Komut.allCases.filter { sade.isEmpty || aramaIcinSadelestir($0.ad).contains(sade) || $0.kisayollar.contains { $0.hasPrefix(sade) } }
+            let yeni = Komut.allCases.filter { ($0 != .sayfa || editor.notURL != nil) && (sade.isEmpty || aramaIcinSadelestir($0.ad).contains(sade) || $0.kisayollar.contains { $0.hasPrefix(sade) }) }
             guard !yeni.isEmpty else { menuKapat(); return false }
             slashAraligi = aralik
             if komutlar != yeni || menuDugmeleri.isEmpty {
@@ -461,9 +461,9 @@ final class LinuxDuzenlemeAraclari {
     }
 
     private func menuSec(kisayol: Bool = false) {
-        guard let editor, let aralik = slashAraligi, NSMaxRange(aralik) <= editor.belge.length else { menuKapat(); return }
+        guard let editor, let aralik = slashAraligi, NSMaxRange(aralik) <= editor.belgeUzunlugu else { menuKapat(); return }
         guard LinuxMetinDonusumu.secim(editor.tampon) == NSRange(location: NSMaxRange(aralik), length: 0),
-              (editor.belge.string as NSString).substring(with: aralik).hasPrefix("/") else { menuKapat(); return }
+              (editor.belgeMetni as NSString).substring(with: aralik).hasPrefix("/") else { menuKapat(); return }
         if dilSorgusu != nil {
             guard dilEslesmeleri.indices.contains(secili) else { return }
             let dil = dilEslesmeleri[secili]
@@ -490,17 +490,19 @@ final class LinuxDuzenlemeAraclari {
 
     private func tabloSor(_ aralik: NSRange) {
         guard let pencere else { return }
+        let url = editor?.acikURL, yukleme = editor?.yuklemeSayisi
         LinuxDiyalog.ikiTamsayiGir(ust: pencere.pencere, baslik: "Tablo ekle",
                                    aciklama: "Başlık satırı dahil satır ve sütun sayısını girin.") { [weak self] satir, sutun in
-            guard let self, let editor = self.editor else { return }
+            // "Birlikte aç" pencere açıkken arkadaki belgeyi değiştirebilir.
+            guard let self, let editor = self.editor, editor.acikURL == url, editor.yuklemeSayisi == yukleme else { return }
             guard let markdown = tabloMarkdownUret(satir: satir, sutun: sutun) else {
                 LinuxDiyalog.bilgi(ust: pencere.pencere, baslik: "Geçersiz tablo boyutu",
                                    aciklama: "Satır sayısı 2–30, sütun sayısı 2–12 arasında olmalı.", hata: true)
                 return
             }
-            guard NSMaxRange(aralik) <= editor.belge.length,
-                  (editor.belge.string as NSString).substring(with: aralik).hasPrefix("/") else { return }
-            let yeni = markdowndenAttributedStringUret(markdown, taban: editor.acikURL.map(sayfaKlasoru) ?? notlarKlasoru())
+            guard NSMaxRange(aralik) <= editor.belgeUzunlugu,
+                  (editor.belgeMetni as NSString).substring(with: aralik).hasPrefix("/") else { return }
+            let yeni = markdowndenAttributedStringUret(markdown, taban: editor.belgeKlasoru ?? notlarKlasoru())
             let ilk = tabloIlkHucreAraligi(sutun: sutun)
             self.uygulaniyor = true
             gtk_text_buffer_begin_user_action(editor.tampon)
@@ -514,7 +516,7 @@ final class LinuxDuzenlemeAraclari {
 
     private func paragrafDonustur(_ slash: NSRange, baslik: Int? = nil, dil: String? = nil) {
         guard let editor else { return }
-        let belge = editor.belge
+        let belge: NSAttributedString = editor.anlamsalBelge // Yalnız değişiklikten önce okunur.
         let paragraf = (belge.string as NSString).paragraphRange(for: NSRange(location: slash.location, length: 0))
         guard NSMaxRange(slash) <= NSMaxRange(paragraf) else { return }
         let yeni = NSMutableAttributedString(attributedString: belge.attributedSubstring(from: paragraf))
@@ -575,7 +577,7 @@ final class LinuxDuzenlemeAraclari {
     }
 
     private func altSayfaOlustur() {
-        guard let editor, let ust = editor.acikURL else { return }
+        guard let editor, let ust = editor.notURL else { return }
         editor.islemOncesi { [weak self] in self?.altSayfayiYaz(ust) }
     }
 
@@ -600,7 +602,7 @@ final class LinuxDuzenlemeAraclari {
 
     private func bicimDegistir(_ anahtar: NSAttributedString.Key) {
         guard let editor else { return }
-        let secim = LinuxMetinDonusumu.secim(editor.tampon), belge = editor.belge
+        let secim = LinuxMetinDonusumu.secim(editor.tampon), belge: NSAttributedString = editor.anlamsalBelge
         func etkin(_ o: [NSAttributedString.Key: Any]) -> Bool {
             anahtar == kKalinAnahtari ? (o[anahtar] as? Bool ?? (o[kBaslikSeviyesiAnahtari] != nil)) : o[anahtar] as? Bool == true
         }
@@ -639,7 +641,7 @@ final class LinuxDuzenlemeAraclari {
     func baglantiAc() {
         guard let editor else { return }
         baglantiSecimi = LinuxMetinDonusumu.secim(editor.tampon)
-        let belge = editor.belge, konum = baglantiSecimi!.location
+        let belge: NSAttributedString = editor.anlamsalBelge, konum = baglantiSecimi!.location
         let url = konum < belge.length ? belge.attribute(kBaglantiAnahtari, at: konum, effectiveRange: nil) as? URL : nil
         gtk_editable_set_text(OpaquePointer(urlGirisi), url?.absoluteString ?? "")
         gtk_label_set_text(nd_label(urlHatasi), "")
@@ -649,7 +651,7 @@ final class LinuxDuzenlemeAraclari {
     }
 
     func baglantiUygula() {
-        guard let editor, let secim = baglantiSecimi, NSMaxRange(secim) <= editor.belge.length else { baglantiKapat(); return }
+        guard let editor, let secim = baglantiSecimi, NSMaxRange(secim) <= editor.belgeUzunlugu else { baglantiKapat(); return }
         let metin = giris(urlGirisi).trimmingCharacters(in: .whitespacesAndNewlines)
         let url = URL(string: metin)
         guard metin.isEmpty || url.map(disBaglantiGecerliMi) == true else {
@@ -667,7 +669,7 @@ final class LinuxDuzenlemeAraclari {
         var kirilan: NSRange?
         if !metin.isEmpty {
             var aralik: NSRange? = secim.length > 0 ? secim : nil
-            let belge = editor.belge
+            let belge: NSAttributedString = editor.anlamsalBelge
             for bag in sayfaBaglariniBul(belge.string) where belge.attribute(kSayfaBagiAnahtari, at: bag.aralik.location, effectiveRange: nil) != nil {
                 let bagAraligi = bag.aralik
                 let dokunuyor = secim.length > 0
@@ -682,7 +684,7 @@ final class LinuxDuzenlemeAraclari {
         var bicimAraligi = secim
         var bicimUygulanacak = true
         if secim.length == 0, !metin.isEmpty {
-            let oncekiMetin = editor.belge.string
+            let oncekiMetin = editor.belgeMetni
             let o = editor.belgeyiOku { belge in
                 var o = LinuxEditor.yapisalYazimIsaretleriniTemizle(
                     belge.length > 0 ? belge.attributes(at: min(max(0, secim.location - 1), belge.length - 1), effectiveRange: nil) : [:])
@@ -690,7 +692,7 @@ final class LinuxDuzenlemeAraclari {
                 return o
             }
             editor.aralikDegistir(secim, ile: NSAttributedString(string: metin, attributes: o))
-            guard editor.belge.string != oncekiMetin else {
+            guard editor.belgeMetni != oncekiMetin else {
                 // Ekleme reddedildi (örn. imleç tablo çerçevesinde): seçim eski yerinde
                 // kalsın, biçim uygulanmasın, popover hata iletisiyle açık kalsın.
                 LinuxMetinDonusumu.secimiAyarla(editor.tampon, secim)
@@ -702,7 +704,7 @@ final class LinuxDuzenlemeAraclari {
             bicimAraligi = NSRange(location: secim.location, length: urlUzunlugu)
             // Metin hücrede sarıp kaymış olabilir: tam olarak URL yerinde değilse
             // metin kalsın ama yanlış yere bağlantı uygulanmasın.
-            let guncel = editor.belge.string as NSString
+            let guncel = editor.belgeMetni as NSString
             bicimUygulanacak = secim.location + urlUzunlugu <= guncel.length
                 && guncel.substring(with: bicimAraligi) == metin
             if bicimUygulanacak {
@@ -786,7 +788,7 @@ final class LinuxDuzenlemeAraclari {
         menuKapat(); gtk_popover_popdown(isaretci(bicimCubugu)); baglantiSecimi = nil
         gtk_popover_popdown(isaretci(baglanti))
         let secim = LinuxMetinDonusumu.secim(editor.tampon)
-        if secim.length > 0 { gtk_editable_set_text(OpaquePointer(bulGirisi), (editor.belge.string as NSString).substring(with: secim)) }
+        if secim.length > 0 { gtk_editable_set_text(OpaquePointer(bulGirisi), (editor.belgeMetni as NSString).substring(with: secim)) }
         gtk_widget_set_visible(degistirSatiri, degistir ? 1 : 0)
         gtk_widget_set_visible(bulCubugu, 1)
         gtk_search_bar_set_search_mode(OpaquePointer(bulCubugu), 1)
@@ -816,7 +818,7 @@ final class LinuxDuzenlemeAraclari {
         guard let editor else { return }
         bulVurgulariniSil(); eslesmeler.removeAll()
         guard gtk_search_bar_get_search_mode(OpaquePointer(bulCubugu)) != 0 else { return }
-        let sorgu = giris(bulGirisi), belge = editor.belge, ns = belge.string as NSString
+        let sorgu = giris(bulGirisi), belge: NSAttributedString = editor.anlamsalBelge, ns = belge.string as NSString
         // Adaptör yeni etiketler oluşturabilir; arama vurgusu onların üstünde kalır.
         let tablo = gtk_text_buffer_get_tag_table(editor.tampon)
         gtk_text_tag_set_priority(bulEtiketi, gtk_text_tag_table_get_size(tablo) - 1)
