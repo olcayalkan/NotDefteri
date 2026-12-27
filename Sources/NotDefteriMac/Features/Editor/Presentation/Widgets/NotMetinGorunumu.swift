@@ -419,7 +419,9 @@ final class NotMetinGorunumu: NSTextView {
             var blok = NSRange()
             _ = depo.attribute(kBlokKimligiAnahtari, at: alt.location, longestEffectiveRange: &blok,
                                in: NSRange(location: 0, length: depo.length))
-            if secim.location >= blok.location, NSMaxRange(secim) <= NSMaxRange(blok) { icindeki = blok; return }
+            // Bloğun tamamı (işareti ve son satır sonuyla) seçilmişse kutu da silinir;
+            // yalnızca içindeki yazı seçildiyse kutu boş satırıyla korunur.
+            if secim != blok, secim.location >= blok.location, NSMaxRange(secim) <= NSMaxRange(blok) { icindeki = blok; return }
             guard let kalanlar = silinenKutununKalanlari(secim, blok: blok, depo: depo) else {
                 if secim.location < blok.location { kesilen = blok }
                 return
@@ -581,6 +583,14 @@ final class NotMetinGorunumu: NSTextView {
         kodBloklariniCiz(rect)
     }
 
+    /// Metin kabı görünümden dar olduğunda AppKit sağ/sol boşluktaki tıklamayı clip view'a
+    /// bırakıyor; görünümün kendi alanındaki tıklamalar satır sonuna/alt boş alana ulaşsın.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0, let superview else { return super.hitTest(point) }
+        if let isabet = super.hitTest(point) { return isabet }
+        return bounds.contains(convert(point, from: superview)) ? self : nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         let nokta = convert(event.locationInWindow, from: nil)
         if katlamaIsaretiniTikla(nokta) { return }
@@ -620,6 +630,7 @@ final class NotMetinGorunumu: NSTextView {
         guard isEditable, !hasMarkedText(), let depo = textStorage, depo.length > 0 else { return false }
         guard sonGorunurSatirinAltinda(nokta) else { return false }
         // İmleç son görünür satırın hemen altına konur; sondaki boş satırlar yazının altında kalır.
+        window?.makeFirstResponder(self)
         let hedef = sonSatirAltinaTiklamaHedefi(depo)
         setSelectedRange(NSRange(location: hedef, length: 0))
         katlamaYeniSatirOncesi()
@@ -639,20 +650,34 @@ final class NotMetinGorunumu: NSTextView {
         return true
     }
 
-    /// Son görünür karakterin satırının altında mı? `usedRect` sondaki boş satırları da kapsar;
-    /// boş satır görsel olarak boş alandır ve tıklama oraya "metnin altı" sayılmalı.
+    /// Son satırın altındaki boş alan mı? Sondaki boş satırlar düz paragrafa aitse tıklanabilir
+    /// satırlardır; yalnızca tüm satırların altındaki boşluk "metnin altı" sayılır. Kutu,
+    /// başlık, liste gibi yapısal bir bloğun sonundaki boş satır ise tıklama kutudan çıkmalı.
     private func sonGorunurSatirinAltinda(_ nokta: NSPoint) -> Bool {
-        guard let duzen = layoutManager, let depo = textStorage, depo.length > 0 else { return false }
-        let ns = depo.mutableString
-        var konum = depo.length - 1
-        while konum > 0 {
-            let c = ns.character(at: konum)
-            if c != 0x0A && c != 0x0D && c != 0x20 && c != 0x09 && c != 0x200B { break }
-            konum -= 1
+        guard let duzen = layoutManager, let depo = textStorage, depo.length > 0,
+              let kap = textContainer else { return false }
+        duzen.ensureLayout(for: kap)
+        let son = depo.length - 1
+        let yapisal = [kKodBloguAnahtari, kUyariKutusuAnahtari, kMetinBloguAnahtari,
+                       kBaslikSeviyesiAnahtari, kBlokIsaretiAnahtari].contains {
+            depo.attribute($0, at: son, effectiveRange: nil) != nil
         }
-        var satir = duzen.lineFragmentRect(forGlyphAt: duzen.glyphIndexForCharacter(at: konum), effectiveRange: nil)
-        satir.origin.y += textContainerOrigin.y
-        return nokta.y > satir.maxY
+        let alt: CGFloat
+        if yapisal {
+            let ns = depo.mutableString
+            var konum = son
+            while konum > 0 {
+                let c = ns.character(at: konum)
+                if c != 0x0A && c != 0x0D && c != 0x20 && c != 0x09 && c != 0x200B { break }
+                konum -= 1
+            }
+            alt = duzen.lineFragmentRect(forGlyphAt: duzen.glyphIndexForCharacter(at: konum), effectiveRange: nil).maxY
+        } else {
+            let sonGlif = duzen.glyphIndexForCharacter(at: son)
+            let sonSatir = duzen.lineFragmentRect(forGlyphAt: sonGlif, effectiveRange: nil).maxY
+            alt = max(sonSatir, duzen.extraLineFragmentRect.maxY)
+        }
+        return nokta.y > alt + textContainerOrigin.y
     }
 
     /// Kutuların tamamı ve komşu satırlar düzenleme bittikten sonra, ayrı ve yalnızca öznitelik

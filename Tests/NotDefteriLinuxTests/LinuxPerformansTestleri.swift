@@ -250,6 +250,16 @@ final class LinuxPerformansTestleri: XCTestCase {
         if let d = v as? [String: String] {
             return "{" + d.keys.sorted().map { "\($0)=\(d[$0]!)" }.joined(separator: ",") + "}"
         }
+        // macOS NSNumber köprüsü Bool/Double değerleri 1/0/24 diye yazar; Linux ile aynı
+        // gösterimi koru (true/false, 24.0).
+        if type(of: v) == Bool.self, let b = v as? Bool { return b ? "true" : "false" }
+        if type(of: v) == Double.self, let d = v as? Double { return "\(d)" }
+        if let sayi = v as? NSNumber {
+            if CFGetTypeID(sayi) == CFBooleanGetTypeID() { return sayi.boolValue ? "true" : "false" }
+            let tur = String(cString: sayi.objCType)
+            if tur == "d" || tur == "f" { return "\(sayi.doubleValue)" }
+            return "\(sayi.int64Value)"
+        }
         return String(describing: v)
     }
 
@@ -494,20 +504,20 @@ TEXT<<<•	bir
 9.	dokuz
 10.	on
 >>>
-0+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-2+4[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-6+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-8+7[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-15+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-17+7[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-24+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-26+4[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-30+3[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=3,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=3.,sekmeAraligi=24.0}]
-33+3[metinBlogu={devam=false,emoji=💡,numara=3,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=3.,sekmeAraligi=24.0}]
-36+3[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=9,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=9.,sekmeAraligi=24.0}]
-39+6[metinBlogu={devam=false,emoji=💡,numara=9,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=9.,sekmeAraligi=24.0}]
-45+4[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=10,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=10.,sekmeAraligi=24.0}]
-49+3[metinBlogu={devam=false,emoji=💡,numara=10,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=10.,sekmeAraligi=24.0}]
+0+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+2+4[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+6+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+8+7[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+15+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+17+7[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=1,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=48.0,ilkSatirGirintisi=24.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+24+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+26+4[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+30+3[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=3,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=3.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+33+3[metinBlogu={devam=false,emoji=💡,numara=3,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=3.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+36+3[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=9,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=9.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+39+6[metinBlogu={devam=false,emoji=💡,numara=9,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=9.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+45+4[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=10,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=10.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+49+3[metinBlogu={devam=false,emoji=💡,numara=10,renk=sarı,seviye=0,tamamlandi=false,tur=numarali,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=10.,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
 """#),
             ("prebr", "<p>önce<br>sonra</p><pre>satır  bir\n  girinti\n\nson</pre>sonrası", false, #"""
 TEXT<<<önce
@@ -578,10 +588,10 @@ TEXT<<<•	bir
 •	iki
 Kaynak başlık
 >>>
-0+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-2+4[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-6+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
-8+4[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,sekmeAraligi=24.0}]
+0+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+2+4[metinBlogu={devam=false,emoji=💡,numara=1,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+6+2[blokIsareti=true,metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
+8+4[metinBlogu={devam=false,emoji=💡,numara=2,renk=sarı,seviye=0,tamamlandi=false,tur=madde,uyariKimligi=},paragrafGeometrisi={enAzSatirYuksekligi=0.0,govdeGirintisi=24.0,ilkSatirGirintisi=0.0,isaretEnAzGenisligi=24.0,isaretSonuBoslugu=8.0,numaraMetni=,paragrafBoslugu=0.0,sekmeAraligi=24.0}]
 12+14[baslikSeviyesi=3,kalin=true]
 """#),
         ]
