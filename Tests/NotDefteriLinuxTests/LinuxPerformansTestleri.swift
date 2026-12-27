@@ -251,7 +251,8 @@ final class LinuxPerformansTestleri: XCTestCase {
             return "{" + d.keys.sorted().map { "\($0)=\(d[$0]!)" }.joined(separator: ",") + "}"
         }
         // macOS NSNumber köprüsü Bool/Double değerleri 1/0/24 diye yazar; Linux ile aynı
-        // gösterimi koru (true/false, 24.0).
+        // gösterimi koru (true/false, 24.0). CoreFoundation yalnızca macOS'ta var.
+        #if os(macOS)
         if type(of: v) == Bool.self, let b = v as? Bool { return b ? "true" : "false" }
         if type(of: v) == Double.self, let d = v as? Double { return "\(d)" }
         if let sayi = v as? NSNumber {
@@ -260,6 +261,7 @@ final class LinuxPerformansTestleri: XCTestCase {
             if tur == "d" || tur == "f" { return "\(sayi.doubleValue)" }
             return "\(sayi.int64Value)"
         }
+        #endif
         return String(describing: v)
     }
 
