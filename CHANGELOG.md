@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Fixed
 
 - Linux: text typed while a large file loads after "Continue Without Saving" is no longer lost; the question closes at once instead of staying on screen and taking the keys until loading ends.
